@@ -102,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\publish-release.ps1
 
 ## 致谢与第三方组件
 
-本项目基于以下优秀的开源与基础组件构建：
+本项目的功能开发、架构优化与发布文档由 **Google Antigravity** 协助完成，并基于以下优秀的开源与基础组件构建：
 
 - [PDFium](https://pdfium.googlesource.com/pdfium/) / [PDFiumCore](https://github.com/Dtronix/PDFiumCore)（Apache-2.0 / BSD-3-Clause / MIT）
 - [SpeexSharp](https://github.com/SpeexSharp/SpeexSharp)（BSD-3-Clause）
