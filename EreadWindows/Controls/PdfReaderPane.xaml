@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="EreadWindows.Controls.PdfReaderPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="True"
+    UseSystemFocusVisuals="False"
+    AllowDrop="True"
+    DragOver="Root_DragOver"
+    Drop="Root_Drop">
+
+    <!-- Full-bleed Document Viewport + Overlays (controls live in floating hub) -->
+    <Grid x:Name="ViewportGrid" Background="{ThemeResource EreadViewportBgBrush}">
+        <!-- Scrollable Virtualized Pages -->
+            <ScrollViewer
+                x:Name="PdfScrollViewer"
+                HorizontalScrollBarVisibility="Auto"
+                VerticalScrollBarVisibility="Auto"
+                HorizontalScrollMode="Enabled"
+                VerticalScrollMode="Enabled"
+                ZoomMode="Disabled"
+                ViewChanged="PdfScrollViewer_ViewChanged"
+                SizeChanged="PdfScrollViewer_SizeChanged"
+                PointerWheelChanged="PdfScrollViewer_PointerWheelChanged"
+                Visibility="Collapsed">
+                <StackPanel
+                    x:Name="PagesPanel"
+                    Orientation="Vertical"
+                    Spacing="10"
+                    Padding="12,12,12,80"
+                    HorizontalAlignment="Center" />
+            </ScrollViewer>
+
+            <!-- Empty State Welcome Card -->
+            <Border
+                x:Name="EmptyStateCard"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                MaxWidth="440"
+                Margin="24"
+                Padding="28,26"
+                CornerRadius="14"
+                Background="{ThemeResource EreadSurfaceBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="12" HorizontalAlignment="Center">
+                    <Border
+                        Width="48"
+                        Height="48"
+                        CornerRadius="12"
+                        Background="{ThemeResource EreadAccentSoftBgBrush}"
+                        HorizontalAlignment="Center">
+                        <TextBlock
+                            Text="PDF"
+                            FontSize="15"
+                            FontWeight="Bold"
+                            Foreground="{ThemeResource EreadAccentBlueBrush}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock
+                        Text="Eread 英文 PDF 精读阅读器"
+                        FontSize="17"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                        HorizontalAlignment="Center" />
+                    <TextBlock
+                        Text="• 支持点击按钮或直接拖放本地 .pdf 文件到此窗口打开&#x0a;• 单击单词高亮选中，双击（或再次单击）立即在离线词典中查词&#x0a;• 左键直接拖选文字实时高亮；按住 Alt 拖选矩形区域（适合双栏论文）&#x0a;• 松手后弹出浮动卡片：查词 / 直译 / 为什么 / 语境翻译 / 复制&#x0a;• Ctrl + 鼠标滚轮平滑缩放（50%–300%），自动记住上次阅读页码"
+                        FontSize="12.5"
+                        LineHeight="21"
+                        Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                    <Button
+                        Content="打开本地 PDF 文档 (Ctrl+O)"
+                        Style="{StaticResource EreadPrimaryButtonStyle}"
+                        Click="OpenPdfButton_Click"
+                        HorizontalAlignment="Center"
+                        Margin="0,6,0,0"
+                        Padding="18,8"
+                        CornerRadius="8"
+                        FontSize="13"
+                        FontWeight="SemiBold" />
+                </StackPanel>
+            </Border>
+
+            <!-- Loading Indicator -->
+            <Border
+                x:Name="LoadingOverlay"
+                Visibility="Collapsed"
+                Background="{ThemeResource EreadOverlayBrush}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                    <ProgressRing IsActive="True" Width="34" Height="34" />
+                    <TextBlock
+                        x:Name="LoadingMessageText"
+                        Text="正在加载 PDF 文档…"
+                        FontSize="13"
+                        Foreground="{ThemeResource EreadTextSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Floating Selection Action Card Canvas -->
+            <Canvas x:Name="FloatingOverlayCanvas">
+                <Border
+                    x:Name="SelectionActionCard"
+                    Visibility="Collapsed"
+                    MaxWidth="420"
+                    Padding="10,8"
+                    CornerRadius="10"
+                    Background="{ThemeResource EreadSurfaceElevatedBrush}"
+                    BorderBrush="{ThemeResource EreadPreviewCardBorderBrush}"
+                    BorderThickness="1">
+                    <Border.Shadow>
+                        <ThemeShadow />
+                    </Border.Shadow>
+                    <StackPanel Spacing="7">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="SelectedPreviewText"
+                                Grid.Column="0"
+                                FontSize="11.5"
+                                Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                                MaxLines="2"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="Wrap"
+                                VerticalAlignment="Center" />
+                            <Button
+                                x:Name="DismissSelectionButton"
+                                Grid.Column="1"
+                                Content="×"
+                                Click="DismissSelectionButton_Click"
+                                Width="24"
+                                Height="24"
+                                Padding="0"
+                                CornerRadius="12"
+                                Background="{ThemeResource EreadSubtleBgBrush}"
+                                Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                                FontSize="13"
+                                ToolTipService.ToolTip="清除选区 (Esc)" />
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Button
+                                x:Name="CardDictLookupButton"
+                                Content="查词"
+                                Click="CardDictLookup_Click"
+                                Padding="10,4"
+                                CornerRadius="6"
+                                Background="{ThemeResource EreadAmberSoftBgBrush}"
+                                BorderBrush="{ThemeResource EreadAmberLookupBrush}"
+                                BorderThickness="1"
+                                Foreground="{ThemeResource EreadAmberLookupBrush}"
+                                FontSize="12"
+                                FontWeight="SemiBold" />
+                            <Button
+                                x:Name="CardLiteralTranslateButton"
+                                Content="直译"
+                                Style="{StaticResource EreadPrimaryButtonStyle}"
+                                Click="CardLiteralTranslate_Click"
+                                Padding="10,4"
+                                CornerRadius="6"
+                                FontSize="12"
+                                FontWeight="SemiBold" />
+                            <Button
+                                x:Name="CardWhyTranslateButton"
+                                Content="为什么"
+                                Click="CardWhyTranslate_Click"
+                                Padding="10,4"
+                                CornerRadius="6"
+                                FontSize="12" />
+                            <Button
+                                x:Name="CardContextTranslateButton"
+                                Content="语境翻译"
+                                Click="CardContextTranslate_Click"
+                                Padding="10,4"
+                                CornerRadius="6"
+                                FontSize="12" />
+                            <Button
+                                x:Name="CardAiWordDeepButton"
+                                Content="AI 词解"
+                                Click="CardAiWordDeep_Click"
+                                Visibility="Collapsed"
+                                Padding="9,4"
+                                CornerRadius="6"
+                                Background="{ThemeResource EreadAccentSoftBgBrush}"
+                                BorderBrush="{ThemeResource EreadPreviewCardBorderBrush}"
+                                BorderThickness="1"
+                                Foreground="{ThemeResource EreadAccentSoftFgBrush}"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                ToolTipService.ToolTip="使用当前 AI 助手进行单词音标、语境含义与例句深度解析" />
+                            <Button
+                                x:Name="CardCopyButton"
+                                Content="复制"
+                                Click="CardCopy_Click"
+                                Padding="9,4"
+                                CornerRadius="6"
+                                FontSize="12" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Canvas>
+
+            <!-- Subtle status toast inside PDF pane -->
+            <Border
+                x:Name="ToastBanner"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,14"
+                Padding="12,6"
+                CornerRadius="16"
+                Background="{ThemeResource EreadToastBgBrush}"
+                IsHitTestVisible="False">
+                <TextBlock
+                    x:Name="ToastBannerText"
+                    FontSize="12"
+                    Foreground="White" />
+            </Border>
+    </Grid>
+</UserControl>

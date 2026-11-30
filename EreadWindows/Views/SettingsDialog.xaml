@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="EreadWindows.Views.SettingsDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="偏好设置"
+    CloseButtonText="完成"
+    DefaultButton="Close">
+
+    <ScrollViewer
+        VerticalScrollBarVisibility="Auto"
+        HorizontalScrollBarVisibility="Disabled"
+        MaxHeight="580"
+        Padding="0,0,12,0">
+        <StackPanel MinWidth="460" MaxWidth="520" Spacing="14">
+            <!-- User Guide Entry -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12,10">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock
+                            Text="软件使用说明"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                        <TextBlock
+                            Text="查看快速上手指南、离线 MDX 词典配置、多 AI 切换、鼠标侧键绑定与快捷键速查"
+                            FontSize="11.5"
+                            Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button
+                        x:Name="OpenUserGuideButton"
+                        Grid.Column="1"
+                        Content="查看手册"
+                        Style="{StaticResource EreadPrimaryButtonStyle}"
+                        Click="OpenUserGuideButton_Click"
+                        VerticalAlignment="Center"
+                        Padding="12,6"
+                        CornerRadius="6"
+                        FontSize="12"
+                        FontWeight="SemiBold" />
+                </Grid>
+            </Border>
+
+            <!-- Dark Mode -->
+            <ToggleSwitch
+                x:Name="DarkModeToggle"
+                Header="黑夜模式（Ctrl+Shift+D）"
+                OnContent="已开启（深色护眼界面）"
+                OffContent="已关闭（浅色日间模式）"
+                Toggled="DarkModeToggle_Toggled" />
+
+            <!-- PDF Dark Paper Inversion (Independent) -->
+            <ToggleSwitch
+                x:Name="PdfDarkReadingToggle"
+                Header="PDF 页面深色护眼反色（独立开关）"
+                OnContent="已开启（深灰纸面，保留彩色色相）"
+                OffContent="已关闭（保持 PDF 原始白底）"
+                Toggled="PdfDarkReadingToggle_Toggled" />
+
+            <!-- Word Lookup Gesture -->
+            <StackPanel Spacing="6">
+                <TextBlock Text="PDF 单词查词手势" FontSize="13" FontWeight="SemiBold" />
+                <ComboBox x:Name="GestureComboBox" HorizontalAlignment="Stretch" SelectionChanged="GestureComboBox_SelectionChanged">
+                    <ComboBoxItem Content="单击高亮选中，双击（或再次单击）直接查词（推荐）" />
+                    <ComboBoxItem Content="单击高亮选中，再次单击同一单词查词" />
+                </ComboBox>
+            </StackPanel>
+
+            <!-- Auto Pronounce -->
+            <ToggleSwitch
+                x:Name="AutoPronounceToggle"
+                Header="离线词典查词后自动发音"
+                OnContent="已开启（自动播放首个可见音源）"
+                OffContent="已关闭"
+                Toggled="AutoPronounceToggle_Toggled" />
+
+            <!-- Gemini Compact Mode -->
+            <ToggleSwitch
+                x:Name="GeminiCompactToggle"
+                Header="Gemini 精简模式（仅对 Gemini 生效）"
+                OnContent="已开启（隐藏页眉与大输入框，最大化阅读区）"
+                OffContent="已关闭（显示完整网页）"
+                Toggled="GeminiCompactToggle_Toggled" />
+
+            <!-- Three-Pane Simultaneous Mode / Merge Tabs -->
+            <ToggleSwitch
+                x:Name="ThreePaneModeToggle"
+                Header="三栏独立显示 / 合并标签模式（Ctrl+3）"
+                OnContent="独立三栏（PDF、离线词典与 AI 助手同时独立显示，可拖动标题栏排序）"
+                OffContent="合并标签（离线词典与 AI 助手在右侧合并为标签页切换）"
+                Toggled="ThreePaneModeToggle_Toggled" />
+
+            <!-- Split Ratio Presets -->
+            <StackPanel Spacing="6">
+                <TextBlock Text="左右分屏比例快捷预设" FontSize="13" FontWeight="SemiBold" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="50 / 50" Click="Split50_Click" Padding="10,5" CornerRadius="6" />
+                    <Button Content="56 / 44（默认）" Click="Split56_Click" Padding="10,5" CornerRadius="6" />
+                    <Button Content="65 / 35" Click="Split65_Click" Padding="10,5" CornerRadius="6" />
+                    <Button Content="70 / 30" Click="Split70_Click" Padding="10,5" CornerRadius="6" />
+                </StackPanel>
+            </StackPanel>
+
+            <!-- Customizable PDF Secondary Menu Shortcuts -->
+            <StackPanel Spacing="6">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock
+                            Text="PDF 划词二级菜单快捷键"
+                            FontSize="13"
+                            FontWeight="SemiBold" />
+                        <TextBlock
+                            Text="点击按键框后按下任意键、组合键或鼠标侧键即可绑定（方便配合鼠标侧键 / 手柄按键映射，随时修改即时生效）"
+                            FontSize="11.5"
+                            Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button
+                        x:Name="ResetShortcutsButton"
+                        Grid.Column="1"
+                        Content="恢复默认"
+                        Click="ResetShortcutsButton_Click"
+                        VerticalAlignment="Top"
+                        Padding="10,4"
+                        CornerRadius="6"
+                        FontSize="11.5" />
+                </Grid>
+
+                <Border
+                    Background="{ThemeResource EreadBgBrush}"
+                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="10,8">
+                    <StackPanel x:Name="ShortcutsRowsPanel" Spacing="7" />
+                </Border>
+
+                <TextBlock
+                    x:Name="ShortcutStatusText"
+                    FontSize="11.5"
+                    Foreground="{ThemeResource EreadAccentSoftFgBrush}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- Shortcuts Reference -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10,8">
+                <TextBlock
+                    Text="全局快捷键：Ctrl+, 控制中心 · Ctrl+O 打开 PDF · Ctrl+G 跳页 · Ctrl+K 词典搜索 · Ctrl+H 查词历史 · Ctrl+1 离线词典 · Ctrl+2 AI 助手 · Ctrl+3 独立三栏 / 合并标签 · Ctrl+Shift+D 黑夜模式 · F11 全屏 · Ctrl+滚轮 缩放 · Alt+左键 矩形框选 · Esc 清除选区"
+                    FontSize="11.5"
+                    LineHeight="18"
+                    Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                    TextWrapping="Wrap" />
+            </Border>
+
+            <!-- About & Diagnostics -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12,10">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="AboutVersionText"
+                            Text="Eread v1.0.0"
+                            FontSize="12.5"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                        <TextBlock
+                            Text="GPL-3.0 开源软件 · 配置、查词记录与崩溃日志均存放于本机数据目录"
+                            FontSize="11"
+                            Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button
+                        x:Name="OpenDataFolderButton"
+                        Grid.Column="1"
+                        Content="数据与日志目录"
+                        Click="OpenDataFolderButton_Click"
+                        VerticalAlignment="Center"
+                        Padding="10,5"
+                        CornerRadius="6"
+                        FontSize="11.5"
+                        ToolTipService.ToolTip="在资源管理器中打开配置、查词记录与崩溃日志目录" />
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

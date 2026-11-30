@@ -1,0 +1,445 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="EreadWindows.Views.LookupHistoryWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:EreadWindows.Views"
+    Title="查词历史 - Eread">
+
+    <Grid
+        x:Name="RootGrid"
+        Background="{ThemeResource EreadBgBrush}"
+        PreviewKeyDown="RootGrid_PreviewKeyDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Row 0: Draggable Floating Title Bar & Actions -->
+        <Border
+            x:Name="HeaderDragBar"
+            Grid.Row="0"
+            Background="{ThemeResource EreadSurfaceBrush}"
+            BorderBrush="{ThemeResource EreadBorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="12,9"
+            PointerPressed="HeaderDragBar_PointerPressed"
+            PointerMoved="HeaderDragBar_PointerMoved"
+            PointerReleased="HeaderDragBar_PointerReleased"
+            PointerCaptureLost="HeaderDragBar_PointerCaptureLost"
+            ToolTipService.ToolTip="按住空白标题区拖动窗口位置">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <!-- Subtle 6-dot drag indicator -->
+                    <Grid Width="7" Height="10" VerticalAlignment="Center" Opacity="0.55" RowSpacing="1.8" ColumnSpacing="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Row="0" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                        <Border Grid.Row="0" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                        <Border Grid.Row="1" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                        <Border Grid.Row="1" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                        <Border Grid.Row="2" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                        <Border Grid.Row="2" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                    </Grid>
+
+                    <FontIcon Glyph="&#xE81C;" FontSize="13" Foreground="{ThemeResource EreadAccentBlueBrush}" VerticalAlignment="Center" />
+
+                    <TextBlock
+                        Text="查词历史"
+                        FontSize="13.5"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                        VerticalAlignment="Center" />
+
+                    <Border
+                        CornerRadius="9"
+                        Padding="7,2"
+                        Background="{ThemeResource EreadAccentSoftBgBrush}"
+                        VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="HistorySummaryText"
+                            Text="0 词 · 0 次"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource EreadAccentSoftFgBrush}" />
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <Button
+                        x:Name="HistoryPinButton"
+                        Click="HistoryPinButton_Click"
+                        Padding="7,3"
+                        Height="27"
+                        CornerRadius="6"
+                        FontSize="11"
+                        ToolTipService.ToolTip="切换窗口置顶浮动">
+                        <FontIcon x:Name="HistoryPinIcon" Glyph="&#xE840;" FontSize="11.5" />
+                    </Button>
+
+                    <Button
+                        x:Name="HistoryCopyButton"
+                        Click="HistoryCopyJsonButton_Click"
+                        Padding="8,3"
+                        Height="27"
+                        CornerRadius="6"
+                        FontSize="11.5"
+                        ToolTipService.ToolTip="按当前筛选结果一键复制 JSON 到剪贴板">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE8C8;" FontSize="11" />
+                            <TextBlock Text="复制" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        x:Name="HistoryExportButton"
+                        Style="{StaticResource EreadPrimaryButtonStyle}"
+                        Padding="9,3"
+                        Height="27"
+                        CornerRadius="6"
+                        FontSize="11.5"
+                        FontWeight="SemiBold"
+                        ToolTipService.ToolTip="导出当前筛选后的查词列表给 Agent 制卡">
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem Text="导出为 JSON (.json)…" Click="HistoryExportJson_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE943;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Text="导出为 CSV (.csv)…" Click="HistoryExportCsv_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE9F9;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Text="导出为 Markdown (.md)…" Click="HistoryExportMarkdown_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE8A5;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="复制为 JSON" Click="HistoryCopyJsonButton_Click" />
+                                <MenuFlyoutItem Text="复制为 Markdown" Click="HistoryCopyMarkdown_Click" />
+                                <MenuFlyoutItem Text="复制为 CSV" Click="HistoryCopyCsv_Click" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="打开历史文件目录" Click="HistoryOpenFolder_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE8B7;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xEDE1;" FontSize="11" />
+                            <TextBlock Text="导出" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        x:Name="HistoryClearButton"
+                        Click="HistoryClearButton_Click"
+                        Padding="7,3"
+                        Height="27"
+                        CornerRadius="6"
+                        FontSize="11.5"
+                        ToolTipService.ToolTip="清空全部查词历史">
+                        <FontIcon Glyph="&#xE74D;" FontSize="11.5" Foreground="{ThemeResource EreadDangerTextBrush}" />
+                    </Button>
+
+                    <Button
+                        Click="HistoryCloseButton_Click"
+                        Padding="7,3"
+                        Height="27"
+                        CornerRadius="6"
+                        FontSize="11.5"
+                        ToolTipService.ToolTip="关闭查词历史窗口 (Esc / Ctrl+H)">
+                        <FontIcon Glyph="&#xE711;" FontSize="11" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Row 1: Search, Sort & Min-Count Filter Controls -->
+        <Border
+            Grid.Row="1"
+            Background="{ThemeResource EreadBgBrush}"
+            BorderBrush="{ThemeResource EreadBorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="12,8">
+            <StackPanel Spacing="7">
+                <TextBox
+                    x:Name="HistorySearchBox"
+                    PlaceholderText="搜索单词或 PDF 页码 (Ctrl+F)…"
+                    FontSize="12"
+                    Height="30"
+                    MinHeight="30"
+                    Padding="8,4"
+                    TextChanged="HistorySearchBox_TextChanged" />
+
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Sort Toggle -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <TextBlock
+                            Text="排序"
+                            FontSize="11"
+                            Foreground="{ThemeResource EreadTextMutedBrush}"
+                            VerticalAlignment="Center"
+                            Margin="0,0,2,0" />
+                        <Button
+                            x:Name="HistorySortRecentButton"
+                            Content="首次时间"
+                            Click="HistorySortRecentButton_Click"
+                            Padding="8,2"
+                            Height="24"
+                            MinHeight="24"
+                            CornerRadius="5"
+                            FontSize="11" />
+                        <Button
+                            x:Name="HistorySortCountButton"
+                            Content="查词次数"
+                            Click="HistorySortCountButton_Click"
+                            Padding="8,2"
+                            Height="24"
+                            MinHeight="24"
+                            CornerRadius="5"
+                            FontSize="11" />
+                    </StackPanel>
+
+                    <!-- Min Count Filter -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Button
+                            x:Name="HistoryFilterAllButton"
+                            Content="全部"
+                            Click="HistoryFilterAllButton_Click"
+                            Padding="7,2"
+                            Height="24"
+                            MinHeight="24"
+                            CornerRadius="5"
+                            FontSize="11" />
+                        <Button
+                            x:Name="HistoryFilter2PlusButton"
+                            Content="≥2次"
+                            Click="HistoryFilter2PlusButton_Click"
+                            Padding="7,2"
+                            Height="24"
+                            MinHeight="24"
+                            CornerRadius="5"
+                            FontSize="11" />
+                        <Button
+                            x:Name="HistoryFilter3PlusButton"
+                            Content="≥3次"
+                            Click="HistoryFilter3PlusButton_Click"
+                            Padding="7,2"
+                            Height="24"
+                            MinHeight="24"
+                            CornerRadius="5"
+                            FontSize="11" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Row 2: Virtualized Word List + Empty State + Toast -->
+        <Grid Grid.Row="2">
+            <ListView
+                x:Name="HistoryListView"
+                SelectionMode="None"
+                IsItemClickEnabled="False"
+                Padding="12,10,12,14"
+                ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Margin" Value="0,0,0,7" />
+                        <Setter Property="MinHeight" Value="0" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="views:LookupHistoryItemViewModel">
+                        <Border
+                            Background="{ThemeResource EreadSurfaceBrush}"
+                            BorderBrush="{ThemeResource EreadBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,8">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <Button
+                                            Tag="{x:Bind Word}"
+                                            Click="HistoryWordButton_Click"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Padding="2,0"
+                                            MinHeight="0"
+                                            MinWidth="0"
+                                            HorizontalContentAlignment="Left"
+                                            ToolTipService.ToolTip="点击在主窗口词典查看释义（不增加查词次数）">
+                                            <TextBlock
+                                                Text="{x:Bind Word}"
+                                                FontSize="14"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </Button>
+
+                                        <Border
+                                            CornerRadius="9"
+                                            Padding="7,1.5"
+                                            Background="{x:Bind CountBadgeBg}"
+                                            VerticalAlignment="Center">
+                                            <TextBlock
+                                                Text="{x:Bind CountBadgeText}"
+                                                FontSize="11"
+                                                FontWeight="SemiBold"
+                                                Foreground="{x:Bind CountBadgeFg}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="{x:Bind FirstLookedUpText}"
+                                            FontSize="11"
+                                            Foreground="{ThemeResource EreadTextMutedBrush}"
+                                            VerticalAlignment="Center" />
+                                        <Button
+                                            Tag="{x:Bind Word}"
+                                            Click="HistoryDeleteWordButton_Click"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Padding="4,2"
+                                            MinHeight="22"
+                                            MinWidth="22"
+                                            CornerRadius="4"
+                                            ToolTipService.ToolTip="删除该词记录">
+                                            <FontIcon
+                                                Glyph="&#xE711;"
+                                                FontSize="10"
+                                                Foreground="{ThemeResource EreadTextMutedBrush}" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Clickable PDF Page Pills (only shown when PDF pages exist) -->
+                                <ScrollViewer
+                                    Visibility="{x:Bind PagesVisibility}"
+                                    HorizontalScrollMode="Auto"
+                                    HorizontalScrollBarVisibility="Hidden"
+                                    VerticalScrollMode="Disabled"
+                                    VerticalScrollBarVisibility="Disabled">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="PDF 页码"
+                                            FontSize="10.5"
+                                            Foreground="{ThemeResource EreadTextMutedBrush}"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,2,0" />
+                                        <ItemsControl ItemsSource="{x:Bind PageChips}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="views:LookupHistoryPageChip">
+                                                    <Button
+                                                        Content="{x:Bind Label}"
+                                                        Tag="{x:Bind PageNumber}"
+                                                        Click="HistoryPagePill_Click"
+                                                        Padding="7,1.5"
+                                                        Height="22"
+                                                        MinHeight="22"
+                                                        MinWidth="0"
+                                                        CornerRadius="11"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Background="{ThemeResource EreadAccentSoftBgBrush}"
+                                                        Foreground="{ThemeResource EreadAccentSoftFgBrush}"
+                                                        BorderBrush="{ThemeResource EreadAccentSoftBorderBrush}"
+                                                        BorderThickness="1"
+                                                        ToolTipService.ToolTip="点击在主窗口 PDF 跳转到该页" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <!-- Empty / No Filter Matches State -->
+            <StackPanel
+                x:Name="HistoryEmptyPanel"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="6"
+                Padding="24">
+                <FontIcon
+                    Glyph="&#xE81C;"
+                    FontSize="26"
+                    Foreground="{ThemeResource EreadTextMutedBrush}"
+                    HorizontalAlignment="Center" />
+                <TextBlock
+                    x:Name="HistoryEmptyTitleText"
+                    Text="暂无查词历史"
+                    FontSize="13.5"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                    HorizontalAlignment="Center" />
+                <TextBlock
+                    x:Name="HistoryEmptyHintText"
+                    Text="在 PDF、词典或 AI 界面查词命中后会自动记录到这里，方便统计高频生词并导出制卡。"
+                    FontSize="11.5"
+                    Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                    TextWrapping="Wrap"
+                    TextAlignment="Center"
+                    MaxWidth="300" />
+            </StackPanel>
+
+            <!-- Transient Feedback Toast -->
+            <Border
+                x:Name="HistoryToastBanner"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="12,0,12,14"
+                Padding="12,6"
+                CornerRadius="14"
+                Background="{ThemeResource EreadToastBgBrush}">
+                <TextBlock
+                    x:Name="HistoryToastText"
+                    FontSize="11.5"
+                    FontWeight="SemiBold"
+                    Foreground="White" />
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
+

@@ -1,0 +1,1187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="EreadWindows.Views.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:EreadWindows.Controls"
+    Title="Eread">
+
+    <Grid
+        x:Name="RootGrid"
+        Background="{ThemeResource EreadBgBrush}"
+        SizeChanged="RootGrid_SizeChanged"
+        PreviewKeyDown="RootGrid_PreviewKeyDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="10" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Dedicated Top-Edge Window Drag Strip (10px tall, unobstructed; drag to move window, double-click to maximize/restore) -->
+        <Grid
+            x:Name="WindowDragStrip"
+            Grid.Row="0"
+            Height="10"
+            VerticalAlignment="Stretch"
+            HorizontalAlignment="Stretch"
+            Background="{ThemeResource EreadBgBrush}"
+            PointerEntered="WindowDragStrip_PointerEntered"
+            PointerExited="WindowDragStrip_PointerExited"
+            PointerPressed="WindowDragStrip_PointerPressed"
+            PointerMoved="WindowDragStrip_PointerMoved"
+            PointerReleased="WindowDragStrip_PointerReleased"
+            PointerCaptureLost="WindowDragStrip_PointerCaptureLost"
+            DoubleTapped="WindowDragStrip_DoubleTapped"
+            ToolTipService.ToolTip="按住拖动窗口，双击最大化/还原">
+            <Border
+                x:Name="WindowDragHandlePill"
+                Width="76"
+                Height="3.5"
+                CornerRadius="2"
+                VerticalAlignment="Center"
+                HorizontalAlignment="Center"
+                Background="{ThemeResource EreadSplitterGripBrush}"
+                Opacity="0.32"
+                IsHitTestVisible="False" />
+        </Grid>
+
+        <!-- Full-bleed Dynamic Split Pane Workspace (2-Pane Tabbed or 3-Pane Independent with Drag-to-Reorder) -->
+        <Grid x:Name="SplitGrid" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="Slot0Column" Width="56*" MinWidth="280" />
+                <ColumnDefinition x:Name="Splitter1Column" Width="6" />
+                <ColumnDefinition x:Name="Slot1Column" Width="44*" MinWidth="280" />
+                <ColumnDefinition x:Name="Splitter2Column" Width="0" />
+                <ColumnDefinition x:Name="Slot2Column" Width="0" MinWidth="0" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Pane 1: Native PDFium Canvas Reader (permanent child to avoid visual-tree reparenting) -->
+            <Grid
+                x:Name="PdfPaneHost"
+                Grid.Column="0"
+                Background="{ThemeResource EreadViewportBgBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="28" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid
+                    x:Name="PdfPaneHeader"
+                    Grid.Row="0"
+                    Tag="Pdf"
+                    Background="{ThemeResource EreadBgBrush}"
+                    BorderThickness="0,0,0,1"
+                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                    Padding="8,1,8,1"
+                    ColumnSpacing="6"
+                    PointerPressed="PaneHeader_PointerPressed"
+                    PointerMoved="PaneHeader_PointerMoved"
+                    PointerReleased="PaneHeader_PointerReleased"
+                    PointerCaptureLost="PaneHeader_PointerCaptureLost"
+                    ToolTipService.ToolTip="按住拖动可左右移动 PDF 窗口位置">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Compact 6-dot Drag Handle + Pane Title -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Grid Width="7" Height="10" VerticalAlignment="Center" Opacity="0.6" RowSpacing="1.8" ColumnSpacing="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Row="0" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="0" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="1" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="1" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="2" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="2" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                        </Grid>
+                        <Border Width="6" Height="6" CornerRadius="3" Background="{ThemeResource EreadAccentBlueBrush}" VerticalAlignment="Center" />
+                        <TextBlock
+                            Text="PDF 阅读"
+                            FontSize="11.5"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <TextBlock
+                        x:Name="PdfHeaderStatusText"
+                        Grid.Column="1"
+                        Text=""
+                        FontSize="10.5"
+                        Foreground="{ThemeResource EreadTextMutedBrush}"
+                        VerticalAlignment="Center"
+                        TextTrimming="CharacterEllipsis" />
+                </Grid>
+
+                <controls:PdfReaderPane
+                    x:Name="PdfReader"
+                    Grid.Row="1" />
+            </Grid>
+
+            <!-- Splitter 1 (between Slot 0 and Slot 1) -->
+            <Border
+                x:Name="SplitterBar1"
+                Grid.Column="1"
+                Tag="0"
+                Background="{ThemeResource EreadBorderBrush}"
+                PointerEntered="SplitterBar_PointerEntered"
+                PointerExited="SplitterBar_PointerExited"
+                PointerPressed="SplitterBar_PointerPressed"
+                PointerMoved="SplitterBar_PointerMoved"
+                PointerReleased="SplitterBar_PointerReleased"
+                PointerCaptureLost="SplitterBar_PointerCaptureLost"
+                DoubleTapped="SplitterBar_DoubleTapped"
+                ToolTipService.ToolTip="拖动调整分屏比例（双击重置默认比例）">
+                <Border
+                    x:Name="SplitterGrip1"
+                    Width="2"
+                    Height="36"
+                    CornerRadius="1"
+                    Background="{ThemeResource EreadSplitterGripBrush}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
+
+            <!-- Pane 2: Offline Dictionary (permanent child so WebView2 stays alive across layout/order changes) -->
+            <Grid
+                x:Name="DictPaneHost"
+                Grid.Column="2"
+                Background="{ThemeResource EreadSurfaceBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="28" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid
+                    x:Name="DictPaneHeader"
+                    Grid.Row="0"
+                    Tag="Dictionary"
+                    Background="{ThemeResource EreadBgBrush}"
+                    BorderThickness="0,0,0,1"
+                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                    Padding="8,1,40,1"
+                    ColumnSpacing="5"
+                    PointerPressed="PaneHeader_PointerPressed"
+                    PointerMoved="PaneHeader_PointerMoved"
+                    PointerReleased="PaneHeader_PointerReleased"
+                    PointerCaptureLost="PaneHeader_PointerCaptureLost"
+                    ToolTipService.ToolTip="按住空白标题区拖动可左右移动窗口位置">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <!-- Compact 6-dot Drag Handle -->
+                        <Grid Width="7" Height="10" VerticalAlignment="Center" Opacity="0.6" RowSpacing="1.8" ColumnSpacing="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Row="0" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="0" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="1" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="1" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="2" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="2" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                        </Grid>
+
+                        <!-- Two-pane Tab Strip -->
+                        <StackPanel x:Name="DictHeaderTabStrip" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                            <Button
+                                x:Name="PaneDictTabButton"
+                                Content="离线词典"
+                                Click="DictTabButton_Click"
+                                Height="22"
+                                MinHeight="22"
+                                Padding="8,0"
+                                CornerRadius="5"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                VerticalContentAlignment="Center"
+                                ToolTipService.ToolTip="切换到离线词典 (Ctrl+1)" />
+                            <Button
+                                x:Name="PaneGeminiTabButton"
+                                Content="AI 助手"
+                                Click="GeminiTabButton_Click"
+                                Height="22"
+                                MinHeight="22"
+                                Padding="8,0"
+                                CornerRadius="5"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                VerticalContentAlignment="Center"
+                                ToolTipService.ToolTip="切换到 AI 助手 (Ctrl+2)" />
+                        </StackPanel>
+
+                        <!-- Three-pane Solo Title -->
+                        <StackPanel x:Name="DictHeaderSoloTitle" Visibility="Collapsed" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Width="6" Height="6" CornerRadius="3" Background="{ThemeResource EreadAmberLookupBrush}" VerticalAlignment="Center" />
+                            <TextBlock
+                                Text="离线词典"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Button
+                        x:Name="DictHeaderHistoryButton"
+                        Grid.Column="1"
+                        Click="DictHeaderHistoryButton_Click"
+                        Padding="7,0"
+                        Height="22"
+                        MinHeight="22"
+                        CornerRadius="5"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        VerticalAlignment="Center"
+                        VerticalContentAlignment="Center"
+                        ToolTipService.ToolTip="查词历史与统计 (Ctrl+H)">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE81C;" FontSize="10.5" />
+                            <TextBlock x:Name="DictHeaderHistoryText" Text="历史" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <controls:DictionaryPane
+                    x:Name="DictPane"
+                    Grid.Row="1" />
+            </Grid>
+
+            <!-- Splitter 2 (between Slot 1 and Slot 2, visible only in 3-pane mode) -->
+            <Border
+                x:Name="SplitterBar2"
+                Grid.Column="3"
+                Tag="1"
+                Visibility="Collapsed"
+                Background="{ThemeResource EreadBorderBrush}"
+                PointerEntered="SplitterBar_PointerEntered"
+                PointerExited="SplitterBar_PointerExited"
+                PointerPressed="SplitterBar_PointerPressed"
+                PointerMoved="SplitterBar_PointerMoved"
+                PointerReleased="SplitterBar_PointerReleased"
+                PointerCaptureLost="SplitterBar_PointerCaptureLost"
+                DoubleTapped="SplitterBar_DoubleTapped"
+                ToolTipService.ToolTip="拖动调整分屏比例（双击重置默认比例）">
+                <Border
+                    x:Name="SplitterGrip2"
+                    Width="2"
+                    Height="36"
+                    CornerRadius="1"
+                    Background="{ThemeResource EreadSplitterGripBrush}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
+
+            <!-- Pane 3: Gemini AI (permanent child so WebView2 stays alive across layout/order changes) -->
+            <Grid
+                x:Name="GeminiPaneHost"
+                Grid.Column="2"
+                Visibility="Collapsed"
+                Background="{ThemeResource EreadSurfaceBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="28" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid
+                    x:Name="GeminiPaneHeader"
+                    Grid.Row="0"
+                    Tag="Gemini"
+                    Background="{ThemeResource EreadBgBrush}"
+                    BorderThickness="0,0,0,1"
+                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                    Padding="8,1,40,1"
+                    ColumnSpacing="5"
+                    PointerPressed="PaneHeader_PointerPressed"
+                    PointerMoved="PaneHeader_PointerMoved"
+                    PointerReleased="PaneHeader_PointerReleased"
+                    PointerCaptureLost="PaneHeader_PointerCaptureLost"
+                    ToolTipService.ToolTip="按住空白标题区拖动可左右移动窗口位置">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <!-- Compact 6-dot Drag Handle -->
+                        <Grid Width="7" Height="10" VerticalAlignment="Center" Opacity="0.6" RowSpacing="1.8" ColumnSpacing="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Row="0" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="0" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="1" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="1" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="2" Grid.Column="0" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                            <Border Grid.Row="2" Grid.Column="1" Width="2" Height="2" CornerRadius="1" Background="{ThemeResource EreadTextMutedBrush}" />
+                        </Grid>
+
+                        <!-- Two-pane Tab Strip -->
+                        <StackPanel x:Name="GeminiHeaderTabStrip" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                            <Button
+                                x:Name="PaneGeminiViewDictTabButton"
+                                Content="离线词典"
+                                Click="DictTabButton_Click"
+                                Height="22"
+                                MinHeight="22"
+                                Padding="8,0"
+                                CornerRadius="5"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                VerticalContentAlignment="Center"
+                                ToolTipService.ToolTip="切换到离线词典 (Ctrl+1)" />
+                            <Button
+                                x:Name="PaneGeminiViewGeminiTabButton"
+                                Content="AI 助手"
+                                Click="GeminiTabButton_Click"
+                                Height="22"
+                                MinHeight="22"
+                                Padding="8,0"
+                                CornerRadius="5"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                VerticalContentAlignment="Center"
+                                ToolTipService.ToolTip="切换到 AI 助手 (Ctrl+2)" />
+                        </StackPanel>
+
+                        <!-- Three-pane Solo Title -->
+                        <StackPanel x:Name="GeminiHeaderSoloTitle" Visibility="Collapsed" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border x:Name="GeminiHeaderAccentDot" Width="6" Height="6" CornerRadius="3" Background="#8B5CF6" VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="GeminiHeaderSoloTitleText"
+                                Text="Gemini"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Button
+                        x:Name="AiProviderSwitcherButton"
+                        Grid.Column="1"
+                        Padding="7,0"
+                        Height="22"
+                        MinHeight="22"
+                        CornerRadius="5"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        VerticalAlignment="Center"
+                        VerticalContentAlignment="Center"
+                        ToolTipService.ToolTip="切换 AI 助手（Gemini / ChatGPT / DeepSeek）">
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <ToggleMenuFlyoutItem
+                                    x:Name="MenuAiProviderGemini"
+                                    Text="Gemini"
+                                    Tag="Gemini"
+                                    Click="AiProviderMenuItem_Click" />
+                                <ToggleMenuFlyoutItem
+                                    x:Name="MenuAiProviderChatGpt"
+                                    Text="ChatGPT"
+                                    Tag="ChatGpt"
+                                    Click="AiProviderMenuItem_Click" />
+                                <ToggleMenuFlyoutItem
+                                    x:Name="MenuAiProviderDeepSeek"
+                                    Text="DeepSeek"
+                                    Tag="DeepSeek"
+                                    Click="AiProviderMenuItem_Click" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Border x:Name="AiProviderSwitcherDot" Width="6" Height="6" CornerRadius="3" Background="#8B5CF6" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AiProviderSwitcherText" Text="Gemini" VerticalAlignment="Center" />
+                            <FontIcon Glyph="&#xE70D;" FontSize="8.5" VerticalAlignment="Center" Opacity="0.8" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <controls:GeminiPane
+                    x:Name="GeminiPaneControl"
+                    Grid.Row="1" />
+            </Grid>
+
+            <!-- Lightweight 120fps splitter drag preview overlay (prevents PDF & WebView2 reflow thrashing while dragging splitter) -->
+            <Canvas
+                x:Name="SplitterOverlayCanvas"
+                Grid.ColumnSpan="5"
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
+                <Border
+                    x:Name="SplitterPreviewLine"
+                    Width="3"
+                    Background="{ThemeResource EreadAccentBlueBrush}"
+                    CornerRadius="1.5" />
+                <Border
+                    x:Name="SplitterRatioPill"
+                    Padding="8,4"
+                    CornerRadius="12"
+                    Background="{ThemeResource EreadToastBgBrush}">
+                    <TextBlock
+                        x:Name="SplitterRatioPillText"
+                        Text="56% / 44%"
+                        FontSize="11.5"
+                        FontWeight="SemiBold"
+                        Foreground="White" />
+                </Border>
+            </Canvas>
+
+            <!-- Lightweight 120fps pane drag-to-reorder drop preview overlay -->
+            <Canvas
+                x:Name="PaneDragOverlayCanvas"
+                Grid.ColumnSpan="5"
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
+                <Border
+                    x:Name="DragSourceDimRect"
+                    CornerRadius="6"
+                    Background="#28000000"
+                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                    BorderThickness="1" />
+                <Border
+                    x:Name="DragTargetSlotHighlight"
+                    CornerRadius="8"
+                    Background="#263B82F6"
+                    BorderBrush="{ThemeResource EreadAccentBlueBrush}"
+                    BorderThickness="2" />
+                <Border
+                    x:Name="DragInsertionBar"
+                    Width="4"
+                    CornerRadius="2"
+                    Background="{ThemeResource EreadAccentBlueBrush}" />
+                <Border
+                    x:Name="DragGhostCard"
+                    Padding="12,7"
+                    CornerRadius="10"
+                    Background="{ThemeResource EreadSurfaceElevatedBrush}"
+                    BorderBrush="{ThemeResource EreadAccentBlueBrush}"
+                    BorderThickness="1.5">
+                    <Border.Shadow>
+                        <ThemeShadow />
+                    </Border.Shadow>
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE7C2;" FontSize="12" Foreground="{ThemeResource EreadAccentBlueBrush}" />
+                        <TextBlock
+                            x:Name="DragGhostTitleText"
+                            Text="PDF 阅读"
+                            FontSize="12.5"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                        <TextBlock
+                            x:Name="DragGhostActionText"
+                            Text="→ 移至中间"
+                            FontSize="11.5"
+                            Foreground="{ThemeResource EreadAccentSoftFgBrush}" />
+                    </StackPanel>
+                </Border>
+            </Canvas>
+        </Grid>
+
+        <!-- Draggable Floating Settings Button & Control Hub Flyout -->
+        <Canvas x:Name="FloatingFabCanvas" Grid.RowSpan="2">
+            <Border
+                x:Name="FloatingFab"
+                Width="24"
+                Height="24"
+                CornerRadius="12"
+                Background="{ThemeResource EreadSurfaceElevatedBrush}"
+                BorderBrush="{ThemeResource EreadCardBorderBrush}"
+                BorderThickness="1"
+                Opacity="0.82"
+                PointerEntered="FloatingFab_PointerEntered"
+                PointerExited="FloatingFab_PointerExited"
+                PointerPressed="FloatingFab_PointerPressed"
+                PointerMoved="FloatingFab_PointerMoved"
+                PointerReleased="FloatingFab_PointerReleased"
+                PointerCaptureLost="FloatingFab_PointerCaptureLost"
+                ToolTipService.ToolTip="控制中心与设置（点击展开 · 按住拖动位置 · Ctrl+,）">
+                <Border.Shadow>
+                    <ThemeShadow />
+                </Border.Shadow>
+
+                <FontIcon
+                    x:Name="FloatingFabIcon"
+                    Glyph="&#xE713;"
+                    FontSize="12.5"
+                    Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+
+                <FlyoutBase.AttachedFlyout>
+                    <Flyout
+                        x:Name="FloatingHubFlyout"
+                        Placement="BottomEdgeAlignedRight"
+                        ShouldConstrainToRootBounds="True"
+                        Opening="FloatingHubFlyout_Opening"
+                        Opened="FloatingHubFlyout_Opened"
+                        Closed="FloatingHubFlyout_Closed">
+                        <Flyout.FlyoutPresenterStyle>
+                            <Style TargetType="FlyoutPresenter">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="BorderBrush" Value="Transparent" />
+                                <Setter Property="BorderThickness" Value="0" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="CornerRadius" Value="14" />
+                                <Setter Property="MinWidth" Value="356" />
+                                <Setter Property="MaxWidth" Value="380" />
+                                <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
+                                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                                <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+                            </Style>
+                        </Flyout.FlyoutPresenterStyle>
+
+                        <!-- Unified Floating Control Hub Surface -->
+                        <Border
+                            x:Name="FloatingHubRoot"
+                            Width="356"
+                            CornerRadius="14"
+                            Padding="14,12"
+                            Background="{ThemeResource EreadSurfaceElevatedBrush}"
+                            BorderBrush="{ThemeResource EreadCardBorderBrush}"
+                            BorderThickness="1">
+                            <StackPanel Spacing="10">
+
+                                <!-- 1. Header: App Identity + Window & Theme Controls -->
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Image
+                                            x:Name="HubAppIcon"
+                                            Width="20"
+                                            Height="20"
+                                            VerticalAlignment="Center" />
+                                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                                            <TextBlock
+                                                Text="Eread"
+                                                FontSize="12.5"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                                            <TextBlock
+                                                x:Name="HubDocumentTitleText"
+                                                Text="未打开 PDF"
+                                                FontSize="11"
+                                                Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                                                MaxWidth="148"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                                        <Button
+                                            x:Name="HubThemeToggleButton"
+                                            Click="ThemeToggleButton_Click"
+                                            Width="28"
+                                            Height="28"
+                                            Padding="0"
+                                            CornerRadius="6"
+                                            Background="{ThemeResource EreadThemeBtnBgBrush}"
+                                            BorderBrush="{ThemeResource EreadThemeBtnBorderBrush}"
+                                            BorderThickness="1"
+                                            ToolTipService.ToolTip="切换日间 / 黑夜模式 (Ctrl+Shift+D)">
+                                            <FontIcon
+                                                x:Name="HubThemeIcon"
+                                                Glyph="&#xE708;"
+                                                FontSize="12"
+                                                Foreground="{ThemeResource EreadThemeBtnIconBrush}" />
+                                        </Button>
+                                        <Button
+                                            Click="HubFullScreenButton_Click"
+                                            Width="28"
+                                            Height="28"
+                                            Padding="0"
+                                            CornerRadius="6"
+                                            ToolTipService.ToolTip="全屏 / 退出全屏 (F11)">
+                                            <FontIcon x:Name="HubFullScreenIcon" Glyph="&#xE740;" FontSize="11.5" />
+                                        </Button>
+                                        <Button
+                                            Click="HubMinimizeButton_Click"
+                                            Width="28"
+                                            Height="28"
+                                            Padding="0"
+                                            CornerRadius="6"
+                                            ToolTipService.ToolTip="最小化窗口">
+                                            <FontIcon Glyph="&#xE921;" FontSize="10.5" />
+                                        </Button>
+                                        <Button
+                                            Click="HubMaximizeButton_Click"
+                                            Width="28"
+                                            Height="28"
+                                            Padding="0"
+                                            CornerRadius="6"
+                                            ToolTipService.ToolTip="最大化 / 还原窗口">
+                                            <FontIcon x:Name="HubMaximizeIcon" Glyph="&#xE922;" FontSize="10.5" />
+                                        </Button>
+                                        <Button
+                                            Click="HubCloseButton_Click"
+                                            Width="28"
+                                            Height="28"
+                                            Padding="0"
+                                            CornerRadius="6"
+                                            Foreground="{ThemeResource EreadDangerTextBrush}"
+                                            ToolTipService.ToolTip="关闭窗口 (Alt+F4)">
+                                            <FontIcon Glyph="&#xE8BB;" FontSize="10.5" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- 2. Pane Mode & Segmented Switcher -->
+                                <Border
+                                    CornerRadius="8"
+                                    Padding="3"
+                                    Background="{ThemeResource EreadBgBrush}"
+                                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                                    BorderThickness="1">
+                                    <Grid ColumnSpacing="4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button
+                                            x:Name="DictTabButton"
+                                            Grid.Column="0"
+                                            Content="离线词典"
+                                            Click="DictTabButton_Click"
+                                            HorizontalAlignment="Stretch"
+                                            Height="30"
+                                            Padding="6,4"
+                                            CornerRadius="6"
+                                            FontSize="11.5"
+                                            FontWeight="SemiBold"
+                                            ToolTipService.ToolTip="切换到离线词典 (Ctrl+1)" />
+                                        <Button
+                                            x:Name="GeminiTabButton"
+                                            Grid.Column="1"
+                                            Content="AI 助手"
+                                            Click="GeminiTabButton_Click"
+                                            HorizontalAlignment="Stretch"
+                                            Height="30"
+                                            Padding="6,4"
+                                            CornerRadius="6"
+                                            FontSize="11.5"
+                                            FontWeight="SemiBold"
+                                            ToolTipService.ToolTip="切换到 AI 助手 (Ctrl+2)" />
+                                        <Button
+                                            x:Name="HubThreePaneToggleButton"
+                                            Grid.Column="2"
+                                            Content="三栏同显"
+                                            Click="HubThreePaneToggleButton_Click"
+                                            HorizontalAlignment="Stretch"
+                                            Height="30"
+                                            Padding="6,4"
+                                            CornerRadius="6"
+                                            FontSize="11.5"
+                                            FontWeight="SemiBold"
+                                            ToolTipService.ToolTip="独立同时显示 PDF、离线词典和 AI 助手，可拖动标题栏左右互换位置 (Ctrl+3)" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- 3. PDF Reader Section -->
+                                <Border
+                                    CornerRadius="10"
+                                    Padding="10,9"
+                                    Background="{ThemeResource EreadBgBrush}"
+                                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                                    BorderThickness="1">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <TextBlock
+                                                    Text="PDF 阅读"
+                                                    FontSize="12"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                                                <TextBlock
+                                                    x:Name="HubPdfPageSummaryText"
+                                                    Text="未打开"
+                                                    FontSize="11"
+                                                    Foreground="{ThemeResource EreadTextMutedBrush}"
+                                                    VerticalAlignment="Center" />
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+                                                <Button
+                                                    Content="打开 PDF"
+                                                    Style="{StaticResource EreadPrimaryButtonStyle}"
+                                                    Click="HubOpenPdfButton_Click"
+                                                    Padding="10,3"
+                                                    Height="27"
+                                                    CornerRadius="6"
+                                                    FontSize="11.5"
+                                                    FontWeight="SemiBold"
+                                                    ToolTipService.ToolTip="打开本地 PDF 文档 (Ctrl+O)" />
+                                                <Button
+                                                    x:Name="HubPdfDarkModeButton"
+                                                    Content="反色:关"
+                                                    Click="HubPdfDarkModeButton_Click"
+                                                    Padding="8,3"
+                                                    Height="27"
+                                                    CornerRadius="6"
+                                                    BorderThickness="1"
+                                                    FontSize="11.5"
+                                                    ToolTipService.ToolTip="独立切换 PDF 页面深色护眼反色" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Page Jump + PDF Zoom (shown once a PDF is opened) -->
+                                        <Grid x:Name="HubPdfNavZoomGrid" Visibility="Collapsed" ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                                                <Button
+                                                    Content="‹"
+                                                    Click="HubPrevPageButton_Click"
+                                                    Padding="6,1"
+                                                    MinWidth="26"
+                                                    Height="28"
+                                                    FontSize="14"
+                                                    ToolTipService.ToolTip="上一页" />
+                                                <TextBox
+                                                    x:Name="HubPageNumberInput"
+                                                    Width="48"
+                                                    Height="28"
+                                                    MinHeight="28"
+                                                    Padding="4,3"
+                                                    FontSize="12"
+                                                    TextAlignment="Center"
+                                                    KeyDown="HubPageNumberInput_KeyDown"
+                                                    LostFocus="HubPageNumberInput_LostFocus"
+                                                    ToolTipService.ToolTip="输入页码后按回车跳转 (Ctrl+G)" />
+                                                <TextBlock
+                                                    x:Name="HubPageCountText"
+                                                    Text="/ 0"
+                                                    FontSize="11.5"
+                                                    Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                                                    VerticalAlignment="Center"
+                                                    Margin="2,0,2,0" />
+                                                <Button
+                                                    Content="›"
+                                                    Click="HubNextPageButton_Click"
+                                                    Padding="6,1"
+                                                    MinWidth="26"
+                                                    Height="28"
+                                                    FontSize="14"
+                                                    ToolTipService.ToolTip="下一页" />
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                <Button
+                                                    Content="−"
+                                                    Click="HubPdfZoomOutButton_Click"
+                                                    Padding="6,1"
+                                                    MinWidth="25"
+                                                    Height="28"
+                                                    FontSize="13"
+                                                    ToolTipService.ToolTip="PDF 缩小" />
+                                                <Button
+                                                    x:Name="HubPdfZoomPercentButton"
+                                                    Content="100%"
+                                                    Click="HubPdfZoomResetButton_Click"
+                                                    Padding="5,1"
+                                                    MinWidth="46"
+                                                    Height="28"
+                                                    FontSize="11"
+                                                    ToolTipService.ToolTip="重置 PDF 缩放为适合宽度 (100%)" />
+                                                <Button
+                                                    Content="+"
+                                                    Click="HubPdfZoomInButton_Click"
+                                                    Padding="6,1"
+                                                    MinWidth="25"
+                                                    Height="28"
+                                                    FontSize="13"
+                                                    ToolTipService.ToolTip="PDF 放大" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 4A. Offline Dictionary Controls (visible when Dictionary tab is active) -->
+                                <Border
+                                    x:Name="HubDictSection"
+                                    CornerRadius="10"
+                                    Padding="10,9"
+                                    Background="{ThemeResource EreadBgBrush}"
+                                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                                    BorderThickness="1">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock
+                                                Grid.Column="0"
+                                                Text="离线词典"
+                                                FontSize="12"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                                                VerticalAlignment="Center" />
+
+                                            <Border
+                                                Grid.Column="1"
+                                                CornerRadius="9"
+                                                Padding="7,2"
+                                                Background="{ThemeResource EreadAccentSoftBgBrush}"
+                                                BorderBrush="{ThemeResource EreadAccentSoftBorderBrush}"
+                                                BorderThickness="1">
+                                                <TextBlock
+                                                    x:Name="LoopbackStatusText"
+                                                    Text="本地服务就绪"
+                                                    FontSize="10.5"
+                                                    Foreground="{ThemeResource EreadAccentSoftFgBrush}"
+                                                    VerticalAlignment="Center" />
+                                            </Border>
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox
+                                                x:Name="HubDictSearchBox"
+                                                Grid.Column="0"
+                                                PlaceholderText="输入英文单词回车查词 (Ctrl+K)…"
+                                                FontSize="12"
+                                                Height="30"
+                                                MinHeight="30"
+                                                Padding="8,4"
+                                                KeyDown="HubDictSearchBox_KeyDown" />
+                                            <Button
+                                                Grid.Column="1"
+                                                Content="查词"
+                                                Style="{StaticResource EreadAmberButtonStyle}"
+                                                Click="HubDictSearchButton_Click"
+                                                Padding="12,4"
+                                                Height="30"
+                                                CornerRadius="6"
+                                                FontSize="12"
+                                                FontWeight="SemiBold" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                <Button
+                                                    x:Name="HubAutoPronounceButton"
+                                                    Content="发音:开"
+                                                    Click="HubAutoPronounceButton_Click"
+                                                    Padding="9,3"
+                                                    Height="28"
+                                                    CornerRadius="6"
+                                                    FontSize="11.5"
+                                                    ToolTipService.ToolTip="查词成功后自动播放首个可用离线发音" />
+                                                <Button
+                                                    x:Name="HubDictHistoryButton"
+                                                    Content="历史"
+                                                    Click="HubDictHistoryButton_Click"
+                                                    Padding="9,3"
+                                                    Height="28"
+                                                    CornerRadius="6"
+                                                    FontSize="11.5"
+                                                    ToolTipService.ToolTip="查看查词历史与统计并导出 (Ctrl+H)" />
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                <Button
+                                                    Content="−"
+                                                    Click="HubDictZoomOutButton_Click"
+                                                    Padding="5,1"
+                                                    MinWidth="25"
+                                                    Height="28"
+                                                    FontSize="12"
+                                                    ToolTipService.ToolTip="词典缩小 1% (Shift 点击 -5%)" />
+                                                <Button
+                                                    x:Name="HubDictZoomPercentButton"
+                                                    Content="100%"
+                                                    Click="HubDictZoomResetButton_Click"
+                                                    Padding="5,1"
+                                                    MinWidth="46"
+                                                    Height="28"
+                                                    FontSize="11"
+                                                    ToolTipService.ToolTip="点击重置词典缩放为 100%" />
+                                                <Button
+                                                    Content="+"
+                                                    Click="HubDictZoomInButton_Click"
+                                                    Padding="5,1"
+                                                    MinWidth="25"
+                                                    Height="28"
+                                                    FontSize="12"
+                                                    ToolTipService.ToolTip="词典放大 1% (Shift 点击 +5%)" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 4B. Gemini AI Controls (visible when Gemini tab is active) -->
+                                <Border
+                                    x:Name="HubGeminiSection"
+                                    Visibility="Collapsed"
+                                    CornerRadius="10"
+                                    Padding="10,9"
+                                    Background="{ThemeResource EreadBgBrush}"
+                                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                                    BorderThickness="1">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock
+                                                x:Name="HubAiSectionTitleText"
+                                                Grid.Column="0"
+                                                Text="Gemini"
+                                                FontSize="12"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource EreadTextPrimaryBrush}"
+                                                VerticalAlignment="Center" />
+
+                                            <Border
+                                                x:Name="HubGeminiStatusPill"
+                                                Grid.Column="1"
+                                                CornerRadius="9"
+                                                Padding="8,2"
+                                                Background="{ThemeResource EreadSubtleBgBrush}">
+                                                <TextBlock
+                                                    x:Name="HubGeminiStatusText"
+                                                    Text="准备中…"
+                                                    FontSize="10.5"
+                                                    Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                                                    MaxWidth="190"
+                                                    TextTrimming="CharacterEllipsis" />
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- 3-way AI Provider Quick Switcher -->
+                                        <Grid ColumnSpacing="4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button
+                                                x:Name="HubAiGeminiButton"
+                                                Grid.Column="0"
+                                                Content="Gemini"
+                                                Tag="Gemini"
+                                                Click="HubAiProviderButton_Click"
+                                                HorizontalAlignment="Stretch"
+                                                Height="26"
+                                                MinHeight="26"
+                                                Padding="6,2"
+                                                CornerRadius="6"
+                                                FontSize="11" />
+                                            <Button
+                                                x:Name="HubAiChatGptButton"
+                                                Grid.Column="1"
+                                                Content="ChatGPT"
+                                                Tag="ChatGpt"
+                                                Click="HubAiProviderButton_Click"
+                                                HorizontalAlignment="Stretch"
+                                                Height="26"
+                                                MinHeight="26"
+                                                Padding="6,2"
+                                                CornerRadius="6"
+                                                FontSize="11" />
+                                            <Button
+                                                x:Name="HubAiDeepSeekButton"
+                                                Grid.Column="2"
+                                                Content="DeepSeek"
+                                                Tag="DeepSeek"
+                                                Click="HubAiProviderButton_Click"
+                                                HorizontalAlignment="Stretch"
+                                                Height="26"
+                                                MinHeight="26"
+                                                Padding="6,2"
+                                                CornerRadius="6"
+                                                FontSize="11" />
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <Button
+                                                x:Name="HubGeminiCompactButton"
+                                                Content="精简:开"
+                                                Click="HubGeminiCompactButton_Click"
+                                                Padding="7,3"
+                                                Height="28"
+                                                CornerRadius="6"
+                                                FontSize="11"
+                                                ToolTipService.ToolTip="精简模式：隐藏顶部页眉与底部大输入框" />
+                                            <Button
+                                                x:Name="HubGeminiExpandInputButton"
+                                                Content="展开输入"
+                                                Click="HubGeminiExpandInputButton_Click"
+                                                Padding="7,3"
+                                                Height="28"
+                                                CornerRadius="6"
+                                                FontSize="11"
+                                                ToolTipService.ToolTip="展开/收起底部 Gemini 输入框以便手动追问" />
+                                            <Button
+                                                Content="重发"
+                                                Click="HubGeminiResendButton_Click"
+                                                Padding="7,3"
+                                                Height="28"
+                                                CornerRadius="6"
+                                                FontSize="11"
+                                                ToolTipService.ToolTip="重新发送上次提示词" />
+                                            <Button
+                                                Content="新对话"
+                                                Click="HubGeminiNewChatButton_Click"
+                                                Padding="7,3"
+                                                Height="28"
+                                                CornerRadius="6"
+                                                FontSize="11" />
+                                            <Button
+                                                Content="刷新"
+                                                Click="HubGeminiReloadButton_Click"
+                                                Padding="7,3"
+                                                Height="28"
+                                                CornerRadius="6"
+                                                FontSize="11" />
+                                        </StackPanel>
+
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock
+                                                Grid.Column="0"
+                                                Text="页面缩放"
+                                                FontSize="11.5"
+                                                Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                                                VerticalAlignment="Center" />
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                <Button
+                                                    Content="−"
+                                                    Click="HubGeminiZoomOutButton_Click"
+                                                    Padding="5,1"
+                                                    MinWidth="25"
+                                                    Height="28"
+                                                    FontSize="12"
+                                                    ToolTipService.ToolTip="Gemini 缩小 1% (Shift 点击 -5%)" />
+                                                <Button
+                                                    x:Name="HubGeminiZoomPercentButton"
+                                                    Content="100%"
+                                                    Click="HubGeminiZoomResetButton_Click"
+                                                    Padding="5,1"
+                                                    MinWidth="46"
+                                                    Height="28"
+                                                    FontSize="11"
+                                                    ToolTipService.ToolTip="点击重置缩放为 100%" />
+                                                <Button
+                                                    Content="+"
+                                                    Click="HubGeminiZoomInButton_Click"
+                                                    Padding="5,1"
+                                                    MinWidth="25"
+                                                    Height="28"
+                                                    FontSize="12"
+                                                    ToolTipService.ToolTip="Gemini 放大 1% (Shift 点击 +5%)" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 5. Footer: Split Presets + Dictionary Manager & Preferences -->
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel x:Name="HubTwoPanePresetsPanel" Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="分屏"
+                                            FontSize="11"
+                                            Foreground="{ThemeResource EreadTextMutedBrush}"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,2,0" />
+                                        <Button Content="50" Click="HubSplit50_Click" Padding="6,2" Height="26" CornerRadius="5" FontSize="11" ToolTipService.ToolTip="双栏 50% / 50%" />
+                                        <Button Content="56" Click="HubSplit56_Click" Padding="6,2" Height="26" CornerRadius="5" FontSize="11" ToolTipService.ToolTip="双栏 56% / 44%（默认）" />
+                                        <Button Content="65" Click="HubSplit65_Click" Padding="6,2" Height="26" CornerRadius="5" FontSize="11" ToolTipService.ToolTip="双栏 65% / 35%" />
+                                        <Button Content="70" Click="HubSplit70_Click" Padding="6,2" Height="26" CornerRadius="5" FontSize="11" ToolTipService.ToolTip="双栏 70% / 30%" />
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="HubThreePanePresetsPanel" Visibility="Collapsed" Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="三栏"
+                                            FontSize="11"
+                                            Foreground="{ThemeResource EreadTextMutedBrush}"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,2,0" />
+                                        <Button Content="均分" Click="HubThreePaneEqual_Click" Padding="6,2" Height="26" CornerRadius="5" FontSize="11" ToolTipService.ToolTip="三栏等宽 34% / 33% / 33%" />
+                                        <Button Content="44" Click="HubThreePaneBalanced_Click" Padding="6,2" Height="26" CornerRadius="5" FontSize="11" ToolTipService.ToolTip="PDF 44% / 词典 28% / AI 28%（默认）" />
+                                        <Button Content="50" Click="HubThreePaneWidePdf_Click" Padding="6,2" Height="26" CornerRadius="5" FontSize="11" ToolTipService.ToolTip="PDF 50% / 词典 25% / AI 25%" />
+                                        <Button Content="复原" Click="HubThreePaneResetOrder_Click" Padding="6,2" Height="26" CornerRadius="5" FontSize="11" ToolTipService.ToolTip="恢复默认顺序：PDF | 离线词典 | AI 助手" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <Button
+                                            Content="词典管理"
+                                            Click="OpenDictManager_Click"
+                                            Padding="8,3"
+                                            Height="28"
+                                            CornerRadius="6"
+                                            FontSize="11.5" />
+                                        <Button
+                                            Content="偏好设置"
+                                            Click="OpenSettings_Click"
+                                            Padding="8,3"
+                                            Height="28"
+                                            CornerRadius="6"
+                                            FontSize="11.5" />
+                                    </StackPanel>
+                                </Grid>
+
+                            </StackPanel>
+                        </Border>
+                    </Flyout>
+                </FlyoutBase.AttachedFlyout>
+            </Border>
+        </Canvas>
+    </Grid>
+</Window>

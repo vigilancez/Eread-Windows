@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="EreadWindows.Views.UserGuideDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Eread 使用说明"
+    SecondaryButtonText="返回设置"
+    CloseButtonText="关闭"
+    DefaultButton="Close">
+
+    <ScrollViewer
+        VerticalScrollBarVisibility="Auto"
+        HorizontalScrollBarVisibility="Disabled"
+        MaxHeight="580"
+        Padding="0,0,12,0">
+        <StackPanel MinWidth="500" MaxWidth="560" Spacing="12">
+            <!-- 1. Quick Start -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,12">
+                <StackPanel Spacing="6">
+                    <TextBlock
+                        Text="1. 三步快速上手"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                    <TextBlock
+                        Text="① 打开 PDF：点击主界面按钮、按 Ctrl+O，或直接把本地 .pdf 文件拖进窗口即可阅读（自动记住上次页码与缩放比例）。&#x0a;② 添加离线词典：点击右侧悬浮圆球（或按 Ctrl+,）进入「词典管理」，选择存放 .mdx 词典的本地文件夹即可零拷贝加载。&#x0a;③ 登录 AI 助手：在 AI 面板顶部的下拉菜单选择 DeepSeek、ChatGPT 或 Gemini（新用户默认 DeepSeek，登录状态会自动本地保存）。"
+                        FontSize="12.5"
+                        LineHeight="20"
+                        Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 2. PDF Reading & Selection -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,12">
+                <StackPanel Spacing="6">
+                    <TextBlock
+                        Text="2. PDF 精读、划词与双栏框选"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                    <TextBlock
+                        Text="• 单词查词：单击单词高亮选中，双击（可在设置改为“再次单击”）立即在离线词典中查词并自动发音。&#x0a;• 长句划选：按住左键拖选段落，松手弹出动作卡片，可一键触发「查词 / 直译 / 为什么 / 语境翻译 / AI 词解 / 复制」。&#x0a;• 双栏论文防串栏：按住 Alt 键 + 鼠标左键拖出矩形区域，可精准框选双栏 PDF 的单侧文本。&#x0a;• 缩放与深色护眼：Ctrl + 鼠标滚轮平滑缩放（50%–300%）；可在设置中单独开关「PDF 页面深色护眼反色」。"
+                        FontSize="12.5"
+                        LineHeight="20"
+                        Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 3. Offline MDict Dictionary & Lookup History -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,12">
+                <StackPanel Spacing="6">
+                    <TextBlock
+                        Text="3. 离线 MDict 词典与查词历史"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                    <TextBlock
+                        Text="• 词典格式支持：递归扫描选定目录中的 .mdx、.mdd 及同名外部 .css / .js / .ini；支持 .spx 音频实时转码播放。&#x0a;• 优先级排序：在「词典管理」中可勾选启用/禁用单本词典，或上下调整查词显示顺序。&#x0a;• 词典内二次划词：在词典释义页面里选中任意生词，同样支持继续查词或发送给 AI 深度解析。&#x0a;• 查词历史浮窗（Ctrl+H）：自动去重统计查询频次与首次查词时间，支持筛选排序并一键导出 JSON / CSV / Markdown（方便导入 Anki 制卡）；浮窗会自动记忆你调整后的位置和大小。"
+                        FontSize="12.5"
+                        LineHeight="20"
+                        Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 4. Multi-AI, Layout & Mouse Side Buttons -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,12">
+                <StackPanel Spacing="6">
+                    <TextBlock
+                        Text="4. 多 AI 助手、三栏布局与鼠标侧键映射"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                    <TextBlock
+                        Text="• 切换 AI 助手：在 AI 面板标题栏下拉框或悬浮控制中心中随时切换 DeepSeek / ChatGPT / Gemini。&#x0a;• Gemini 精简模式：在设置中开启后，可自动隐藏 Gemini 网页顶部栏与大输入框以扩大阅读视野（仅对 Gemini 生效）。&#x0a;• 独立三栏 / 合并标签（Ctrl+3）：支持两栏（右侧词典与 AI 标签切换）或三栏同时独立显示；三栏模式下可按住任意面板标题栏左右拖动交换位置。&#x0a;• 鼠标侧键快捷操作：在「偏好设置 → PDF 划词二级菜单快捷键」中，点击任意按钮后按下键盘按键、组合键或鼠标侧键即可绑定，划词后直接按侧键就能触发直译或查词。"
+                        FontSize="12.5"
+                        LineHeight="20"
+                        Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 5. Global Shortcuts Table -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,12">
+                <StackPanel Spacing="8">
+                    <TextBlock
+                        Text="5. 常用全局快捷键速查"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                    <Grid ColumnSpacing="16" RowSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            Grid.Column="0"
+                            Text="Ctrl + , ：打开/收起悬浮控制中心&#x0a;Ctrl + O ：打开本地 PDF 文档&#x0a;Ctrl + G ：跳转到指定页码&#x0a;Ctrl + K ：手动搜索离线词典&#x0a;Ctrl + H ：打开/隐藏查词历史浮窗&#x0a;Esc ：清除 PDF 当前选区"
+                            FontSize="12"
+                            LineHeight="20"
+                            Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Grid.Column="1"
+                            Text="Ctrl + 1 ：切换到离线词典&#x0a;Ctrl + 2 ：切换到 AI 助手&#x0a;Ctrl + 3 ：切换独立三栏 / 合并标签&#x0a;Ctrl + Shift + D ：切换黑夜模式&#x0a;F11 ：进入 / 退出全屏阅读&#x0a;Alt + 左键拖选 ：双栏矩形框选"
+                            FontSize="12"
+                            LineHeight="20"
+                            Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 6. Privacy & Data Path -->
+            <TextBlock
+                Text="提示：所有配置、查词记录、WebView2 登录缓存与崩溃日志均保存在本机 %LocalAppData%\Eread 目录中，软件不会主动向任何第三方服务器上传你的本地文件或查词记录。"
+                FontSize="11.5"
+                LineHeight="18"
+                Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>
+

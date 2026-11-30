@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="EreadWindows.Controls.GeminiPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Full-bleed Embedded Gemini WebView2 (controls live in floating hub) -->
+    <Grid Background="{ThemeResource EreadSurfaceBrush}">
+        <WebView2
+            x:Name="GeminiWebView"
+            PointerWheelChanged="GeminiWebView_PointerWheelChanged" />
+
+        <!-- WebView2 Runtime Missing Fallback -->
+        <Border
+            x:Name="WebViewErrorPanel"
+            Visibility="Collapsed"
+            Background="{ThemeResource EreadSubtleBgBrush}"
+            Padding="24">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="380">
+                <TextBlock
+                    Text="无法初始化 AI 助手 WebView2"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource EreadDangerTextBrush}"
+                    HorizontalAlignment="Center" />
+                <TextBlock
+                    x:Name="WebViewErrorMessage"
+                    FontSize="12"
+                    Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                    TextWrapping="Wrap"
+                    TextAlignment="Center" />
+                <HyperlinkButton
+                    Content="前往微软官网下载 Evergreen WebView2 Runtime"
+                    NavigateUri="https://developer.microsoft.com/en-us/microsoft-edge/webview2/"
+                    HorizontalAlignment="Center" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

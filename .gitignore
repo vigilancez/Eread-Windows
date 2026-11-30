@@ -1,0 +1,35 @@
+# Visual Studio / IDE
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Build & publish outputs
+[Bb]in/
+[Oo]bj/
+dist/
+publish/
+artifacts/
+TestResults/
+*.log
+*.nupkg
+
+# Local porting reference materials (kept locally, excluded from public repo)
+reference/
+
+# Local user data / personal dictionaries / PDFs
+*.mdx
+*.mdd
+*.pdf
+settings.json
+lookup_history.json
+crash.log
+crash.log.1
+
+# OS thumbnails & metadata
+Thumbs.db
+Desktop.ini
+.DS_Store
+
