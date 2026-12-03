@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using EreadWindows.Core.Ai;
 using EreadWindows.Core.Dict;
+using EreadWindows.Core.Documents;
 using EreadWindows.Core.Models;
 using EreadWindows.Services;
 using EreadWindows.ViewModels;
@@ -14,6 +15,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.Storage.Pickers;
@@ -57,8 +59,7 @@ public sealed partial class MainWindow : Window
     private enum PendingHubFocus
     {
         None,
-        PageJump,
-        DictSearch
+        PageJump
     }
 
     private readonly SettingsService _settingsService;
@@ -66,6 +67,14 @@ public sealed partial class MainWindow : Window
     private readonly DictionaryRepository _dictionaryRepository;
     private readonly LookupHistoryStore _lookupHistoryStore;
     private readonly AppWindow _appWindow;
+    private readonly ReaderTabManager _tabManager = new();
+    private readonly ClipboardTabStorage _clipboardTabStorage;
+    private readonly SemaphoreSlim _tabOperationLock = new(1, 1);
+    private string? _loadedReflowableTabId;
+    private string? _loadedWebTabId;
+    private bool _isWebReaderModeActive;
+    private WebSearchEngineKind _webSearchEngine = WebSearchEngineKind.Bing;
+    private bool _isSwitchingTab;
     private LookupHistoryWindow? _historyWindow;
 
     // Workspace layout state (2-pane tabbed vs 3-pane independent + drag order)
@@ -134,6 +143,7 @@ public sealed partial class MainWindow : Window
         _localDictServer = localDictServer;
         _dictionaryRepository = dictionaryRepository;
         _lookupHistoryStore = lookupHistoryStore;
+        _clipboardTabStorage = new ClipboardTabStorage(_settingsService.SettingsDirectory);
 
         InitializeComponent();
 
@@ -320,20 +330,51 @@ public sealed partial class MainWindow : Window
     {
         var s = _settingsService.Current;
 
-        // 1. Left PDF Reader Pane
+        // 1. Left Reading Pane (PDF + Reflowable EPUB/TXT/Markdown/Clipboard + Embedded Web)
+        _webSearchEngine = s.WebSearchEngine;
         PdfReader.LookupGesture = s.WordLookupGesture;
+        PdfReader.SetAutoShowSelectionMenu(s.AutoShowPdfSelectionMenu);
+        ReflowableReader.AttachServer(_localDictServer, s.ReflowableZoomPercent);
+        ReflowableReader.LookupGesture = s.WordLookupGesture;
+        ReflowableReader.SetAutoShowSelectionMenu(s.AutoShowPdfSelectionMenu);
+        ReflowableReader.SetDarkMode(_isDarkMode);
+        WebReader.AttachServer(_localDictServer, _webSearchEngine);
+        WebReader.SetAutoShowSelectionMenu(s.AutoShowPdfSelectionMenu);
+        WebReader.SetDarkMode(_isDarkMode);
+        UpdatePdfSelectionMenuToggleButton();
+        UpdateWebToolbarState();
+
         PdfReader.OpenFileRequested += async () => await OpenPdfWithPickerAsync();
+        PdfReader.OpenClipboardRequested += async () => await OpenClipboardReadingAsync();
+        PdfReader.OpenWebRequested += async () => await FocusOrOpenWebTabAsync();
+        PdfReader.FileDropped += async path => await OpenDocumentAsync(path);
         PdfReader.DocumentOpened += result =>
         {
             ViewModel.DocumentTitle = result.Title;
             ViewModel.PageCount = result.PageCount;
-            _settingsService.Update(cfg => cfg.LastPdfPath = result.FilePath);
+            if (_tabManager.ActiveTab is { IsPdf: true } activePdf &&
+                string.Equals(activePdf.FilePath, result.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                _tabManager.UpdateTabTitle(activePdf.TabId, result.Title);
+                RebuildReaderTabStrip();
+            }
             SyncHubPdfState();
         };
         PdfReader.VisiblePageChanged += pageIndex =>
         {
             ViewModel.CurrentPageIndex = pageIndex;
-            _settingsService.Update(cfg => cfg.LastPdfPageIndex = pageIndex);
+            if (!_isSwitchingTab &&
+                _tabManager.ActiveTab is { IsPdf: true } activePdf &&
+                string.Equals(PdfReader.CurrentFilePath, activePdf.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                var (anchorPage, anchorFraction) = PdfReader.GetCurrentScrollAnchor();
+                _tabManager.UpdateActivePosition(anchorPage, anchorFraction);
+                PersistTabsToSettings();
+            }
+            else if (!_isSwitchingTab)
+            {
+                _settingsService.Update(cfg => cfg.LastPdfPageIndex = pageIndex);
+            }
             SyncHubPdfState();
         };
         PdfReader.ZoomChanged += zoom =>
@@ -347,41 +388,67 @@ public sealed partial class MainWindow : Window
             ApplyTheme(_isDarkMode, enabled, persist: true);
         };
 
-        // Full-chain wiring: PDF Selection Card -> Dictionary & Gemini Panes
-        PdfReader.DictLookupRequested += async (word, pageNumber) =>
+        // Full-chain wiring: Reading Selection Card -> Dictionary & AI Panes
+        PdfReader.DictLookupRequested += HandlePdfDictLookupAsync;
+        PdfReader.LiteralTranslateRequested += HandleReaderLiteralTranslate;
+        PdfReader.WhyTranslateRequested += HandleReaderWhyTranslate;
+        PdfReader.ContextTranslateRequested += HandleReaderContextTranslate;
+        PdfReader.WordDeepAnalysisRequested += HandleReaderWordDeepAnalysis;
+        PdfReader.ReadAloudRequested += HandleReaderReadAloud;
+
+        ReflowableReader.DictLookupRequested += HandleReflowableDictLookupAsync;
+        ReflowableReader.LiteralTranslateRequested += HandleReaderLiteralTranslate;
+        ReflowableReader.WhyTranslateRequested += HandleReaderWhyTranslate;
+        ReflowableReader.ContextTranslateRequested += HandleReaderContextTranslate;
+        ReflowableReader.WordDeepAnalysisRequested += HandleReaderWordDeepAnalysis;
+        ReflowableReader.ReadAloudRequested += HandleReaderReadAloud;
+        ReflowableReader.ChapterChanged += chapterIndex =>
         {
-            EnsureToolPaneVisible(0);
-            await DictPane.LookupWordAsync(word, source: LookupSource.Pdf, pdfPageNumber: pageNumber);
+            if (!_isSwitchingTab && _tabManager.ActiveTab is { IsPdf: false })
+            {
+                _tabManager.UpdateActivePosition(chapterIndex, ReflowableReader.CurrentScrollRatio);
+                PersistTabsToSettings();
+            }
+            SyncHubPdfState();
         };
-        PdfReader.LiteralTranslateRequested += text =>
+        ReflowableReader.ScrollRatioChanged += ratio =>
         {
-            string prompt = GeminiPromptBuilder.BuildLiteralTranslationPrompt(text);
-            EnsureToolPaneVisible(1);
-            GeminiPaneControl.SendPrompt(prompt);
+            if (!_isSwitchingTab && _tabManager.ActiveTab is { IsPdf: false })
+            {
+                _tabManager.UpdateActivePosition(ReflowableReader.CurrentChapterIndex, ratio);
+                PersistTabsToSettings();
+            }
         };
-        PdfReader.WhyTranslateRequested += text =>
+        ReflowableReader.ZoomPercentChanged += percent =>
         {
-            string prompt = GeminiPromptBuilder.BuildWhyTranslationPrompt(text);
-            EnsureToolPaneVisible(1);
-            GeminiPaneControl.SendPrompt(prompt);
+            _settingsService.Update(cfg => cfg.ReflowableZoomPercent = percent);
+            SyncHubPdfState();
         };
-        PdfReader.ContextTranslateRequested += (text, context) =>
-        {
-            string prompt = GeminiPromptBuilder.BuildPassageTranslationPrompt(text, context);
-            EnsureToolPaneVisible(1);
-            GeminiPaneControl.SendPrompt(prompt);
-        };
-        PdfReader.WordDeepAnalysisRequested += (word, context) =>
-        {
-            string prompt = GeminiPromptBuilder.BuildWordLookupPrompt(word, context);
-            EnsureToolPaneVisible(1);
-            GeminiPaneControl.SendPrompt(prompt);
-        };
+        ReflowableReader.FileDropped += async path => await OpenDocumentAsync(path);
+        ReflowableReader.SelectionActionShortcutTriggered += TriggerPdfSelectionActionFromShortcut;
+        ReflowableReader.HostShortcutTriggered += HandleReflowableHostShortcut;
+
+        WebReader.DictLookupRequested += HandleWebDictLookupAsync;
+        WebReader.LiteralTranslateRequested += HandleReaderLiteralTranslate;
+        WebReader.WhyTranslateRequested += HandleReaderWhyTranslate;
+        WebReader.ContextTranslateRequested += HandleReaderContextTranslate;
+        WebReader.WordDeepAnalysisRequested += HandleReaderWordDeepAnalysis;
+        WebReader.ReadAloudRequested += HandleReaderReadAloud;
+        WebReader.SelectionActionShortcutTriggered += TriggerPdfSelectionActionFromShortcut;
+        WebReader.HostShortcutTriggered += HandleReflowableHostShortcut;
+        WebReader.NavigationStateChanged += HandleWebNavigationStateChanged;
+        WebReader.OpenNewWebTabRequested += async url => await OpenWebTabAsync(url);
+        WebReader.StartPageSearchRequested += async query => await NavigateActiveWebInputAsync(query);
 
         // 2. Right Dictionary Pane
         DictPane.AttachServices(_dictionaryRepository, _localDictServer, _lookupHistoryStore, s.AutoPronounceEnabled, s.DictionaryZoomPercent);
+        DictPane.SetAutoShowSelectionMenu(s.AutoShowPdfSelectionMenu);
         DictPane.ManageDictionariesRequested += async () => await ShowDictionaryManagerAsync();
-        DictPane.PdfActionShortcutTriggered += TriggerPdfSelectionActionFromShortcut;
+        DictPane.LiteralTranslateRequested += HandleReaderLiteralTranslate;
+        DictPane.WhyTranslateRequested += HandleReaderWhyTranslate;
+        DictPane.ContextTranslateRequested += HandleReaderContextTranslate;
+        DictPane.WordDeepAnalysisRequested += HandleReaderWordDeepAnalysis;
+        DictPane.ReadAloudRequested += HandleReaderReadAloud;
         _lookupHistoryStore.Changed += LookupHistoryStore_Changed;
         UpdateHistorySummaryIndicators(_lookupHistoryStore.GetSummary());
         UpdateHistoryButtonStyle();
@@ -397,15 +464,9 @@ public sealed partial class MainWindow : Window
             _settingsService.Update(cfg => cfg.DictionaryZoomPercent = percent);
             SyncHubDictState();
         };
-        DictPane.QueryChanged += word =>
-        {
-            if (HubDictSearchBox.FocusState == FocusState.Unfocused)
-            {
-                HubDictSearchBox.Text = word;
-            }
-        };
 
         // 3. Right AI Assistant Pane (Gemini / ChatGPT / DeepSeek)
+        GeminiPaneControl.SetAutoShowSelectionMenu(s.AutoShowPdfSelectionMenu);
         GeminiPaneControl.ProviderChanged += provider =>
         {
             ViewModel.SelectedAiProvider = provider;
@@ -431,12 +492,17 @@ public sealed partial class MainWindow : Window
             ViewModel.GeminiStatus = status;
             SyncHubGeminiStatus(status);
         };
-        GeminiPaneControl.DictLookupRequested += async word =>
+        GeminiPaneControl.DictLookupRequested += async (word, ctx) =>
         {
             EnsureToolPaneVisible(0);
-            await DictPane.LookupWordAsync(word, source: LookupSource.Ai);
+            string aiName = AiProviderCatalog.Get(ViewModel.SelectedAiProvider).DisplayName;
+            await DictPane.LookupWordAsync(word, source: LookupSource.Ai, context: ctx, sourceLabel: aiName);
         };
-        GeminiPaneControl.PdfActionShortcutTriggered += TriggerPdfSelectionActionFromShortcut;
+        GeminiPaneControl.LiteralTranslateRequested += HandleReaderLiteralTranslate;
+        GeminiPaneControl.WhyTranslateRequested += HandleReaderWhyTranslate;
+        GeminiPaneControl.ContextTranslateRequested += HandleReaderContextTranslate;
+        GeminiPaneControl.WordDeepAnalysisRequested += HandleReaderWordDeepAnalysis;
+        GeminiPaneControl.ReadAloudRequested += HandleReaderReadAloud;
 
         // 4. Global pointer listener (for direct mouse side-button shortcuts XButton1 / XButton2)
         RootGrid.AddHandler(
@@ -479,11 +545,181 @@ public sealed partial class MainWindow : Window
             await GeminiPaneControl.InitializeAsync(initialProvider, s.GeminiCompactModeEnabled, s.GeminiZoomPercent);
             SyncHubGeminiState();
 
-            if (!string.IsNullOrWhiteSpace(s.LastPdfPath) && File.Exists(s.LastPdfPath))
-            {
-                await PdfReader.OpenPdfAsync(s.LastPdfPath, s.LastPdfPageIndex, s.PdfZoomFactor);
-            }
+            await RestoreInitialReadingSessionAsync(s);
         });
+    }
+
+    private bool IsLiveWebReaderActive =>
+        WebReader.Visibility == Visibility.Visible && !_isWebReaderModeActive;
+
+    private bool IsReflowableReaderActive =>
+        ReflowableReader.Visibility == Visibility.Visible && ReflowableReader.HasDocument;
+
+    private bool HasActiveReadingSelection =>
+        IsLiveWebReaderActive
+            ? WebReader.HasActiveSelection
+            : (IsReflowableReaderActive ? ReflowableReader.HasActiveSelection : PdfReader.HasActiveSelection);
+
+    private async void HandlePdfDictLookupAsync(string word, int pageNumber, string context)
+    {
+        EnsureToolPaneVisible(0);
+        string title = !string.IsNullOrWhiteSpace(ViewModel.DocumentTitle)
+            ? ViewModel.DocumentTitle.Trim()
+            : (!string.IsNullOrWhiteSpace(PdfReader.CurrentFilePath)
+                ? Path.GetFileNameWithoutExtension(PdfReader.CurrentFilePath)
+                : "PDF 文档");
+        string sourceLabel = pageNumber > 0 ? $"{title} · P.{pageNumber}" : title;
+        await DictPane.LookupWordAsync(
+            word,
+            source: LookupSource.Pdf,
+            pdfPageNumber: pageNumber,
+            context: context,
+            sourceLabel: sourceLabel);
+    }
+
+    private async void HandleReflowableDictLookupAsync(string word, int chapterNumber, string context)
+    {
+        EnsureToolPaneVisible(0);
+        var doc = ReflowableReader.CurrentDocument;
+        var kind = doc?.Kind ?? ReadingDocumentKind.Text;
+        var source = kind switch
+        {
+            ReadingDocumentKind.Epub => LookupSource.Epub,
+            ReadingDocumentKind.Markdown => LookupSource.Markdown,
+            ReadingDocumentKind.Clipboard => LookupSource.Clipboard,
+            ReadingDocumentKind.Web => LookupSource.Web,
+            _ => LookupSource.Text
+        };
+
+        string title = doc?.Title?.Trim() ?? string.Empty;
+        string sourceLabel = kind switch
+        {
+            ReadingDocumentKind.Epub => doc is not null && doc.Chapters.Count > 1
+                ? $"{title} · 第{chapterNumber}章"
+                : $"{title} (EPUB)",
+            ReadingDocumentKind.Markdown => string.IsNullOrWhiteSpace(title) ? "Markdown" : $"{title} (MD)",
+            ReadingDocumentKind.Clipboard => string.IsNullOrWhiteSpace(title) ? "剪贴板精读" : $"剪贴板 · {title}",
+            ReadingDocumentKind.Web => WebNavigationHelper.FormatWebSourceLabel(doc?.Title, doc?.FilePath),
+            _ => string.IsNullOrWhiteSpace(title) ? "TXT 文档" : $"{title} (TXT)"
+        };
+
+        await DictPane.LookupWordAsync(
+            word,
+            source: source,
+            pdfPageNumber: null,
+            context: context,
+            sourceLabel: sourceLabel);
+    }
+
+    private async void HandleWebDictLookupAsync(string word, string context, string sourceLabel)
+    {
+        EnsureToolPaneVisible(0);
+        await DictPane.LookupWordAsync(
+            word,
+            source: LookupSource.Web,
+            pdfPageNumber: null,
+            context: context,
+            sourceLabel: sourceLabel);
+    }
+
+    private void HandleReaderLiteralTranslate(string text)
+    {
+        string prompt = GeminiPromptBuilder.BuildLiteralTranslationPrompt(
+            text,
+            _settingsService.Current.AiPrompts?.LiteralTranslateTemplate);
+        EnsureToolPaneVisible(1);
+        GeminiPaneControl.SendPrompt(prompt);
+    }
+
+    private void HandleReaderWhyTranslate(string text)
+    {
+        string prompt = GeminiPromptBuilder.BuildWhyTranslationPrompt(
+            text,
+            _settingsService.Current.AiPrompts?.WhyTranslateTemplate);
+        EnsureToolPaneVisible(1);
+        GeminiPaneControl.SendPrompt(prompt);
+    }
+
+    private void HandleReaderContextTranslate(string text, string context)
+    {
+        string prompt = GeminiPromptBuilder.BuildPassageTranslationPrompt(
+            text,
+            context,
+            _settingsService.Current.AiPrompts?.ContextTranslateTemplate);
+        EnsureToolPaneVisible(1);
+        GeminiPaneControl.SendPrompt(prompt);
+    }
+
+    private void HandleReaderWordDeepAnalysis(string word, string context)
+    {
+        string prompt = GeminiPromptBuilder.BuildWordLookupPrompt(
+            word,
+            context,
+            _settingsService.Current.AiPrompts?.WordLookupTemplate);
+        EnsureToolPaneVisible(1);
+        GeminiPaneControl.SendPrompt(prompt);
+    }
+
+    private void HandleReaderReadAloud(string text)
+    {
+        string prompt = GeminiPromptBuilder.BuildReadAloudPrompt(
+            text,
+            _settingsService.Current.AiPrompts?.ReadAloudTemplate);
+        EnsureToolPaneVisible(1);
+        GeminiPaneControl.SendPrompt(prompt);
+    }
+
+    private async void HandleReflowableHostShortcut(int vk, bool ctrl, bool shift)
+    {
+        if (!ctrl || _isModalDialogOpen) return;
+        switch (vk)
+        {
+            case 9: // Ctrl + Tab / Ctrl + Shift + Tab
+                if (_tabManager.Count >= 2)
+                {
+                    await CycleTabAsync(shift ? -1 : 1);
+                }
+                break;
+            case 76 when !shift: // Ctrl + L
+                FloatingHubFlyout.Hide();
+                await FocusOrOpenWebTabAsync();
+                break;
+            case 87 when !shift: // Ctrl + W
+                if (_tabManager.ActiveTab is not null)
+                {
+                    await CloseActiveTabAsync();
+                }
+                break;
+            case 188: // Ctrl + ,
+                ToggleFloatingHub();
+                break;
+            case 68 when shift: // Ctrl + Shift + D
+                ApplyTheme(!_isDarkMode, _pdfDarkReadingEnabled, persist: true);
+                break;
+            case 86 when shift: // Ctrl + Shift + V
+                FloatingHubFlyout.Hide();
+                await OpenClipboardReadingAsync();
+                break;
+            case 79: // Ctrl + O
+                FloatingHubFlyout.Hide();
+                await OpenPdfWithPickerAsync();
+                break;
+            case 75: // Ctrl + K
+                FocusDictSearchBox();
+                break;
+            case 72: // Ctrl + H
+                ToggleLookupHistoryWindow();
+                break;
+            case 49: // Ctrl + 1
+                EnsureToolPaneVisible(0);
+                break;
+            case 50: // Ctrl + 2
+                EnsureToolPaneVisible(1);
+                break;
+            case 51: // Ctrl + 3
+                SetThreePaneMode(!_isThreePaneMode, persist: true);
+                break;
+        }
     }
 
     private void UpdateServerStatusBanner()
@@ -792,6 +1028,7 @@ public sealed partial class MainWindow : Window
         HubThemeIcon.Glyph = isDark ? "\uE706" : "\uE708";
 
         UpdateTabAndModeButtonStyles();
+        RebuildReaderTabStrip();
         if (_draggingSplitterIndex < 0)
         {
             ApplySplitterIdleColors(SplitterBar1, SplitterGrip1);
@@ -801,9 +1038,12 @@ public sealed partial class MainWindow : Window
 
         PdfReader.SetAppTheme(isDark);
         PdfReader.SetDarkMode(pdfDarkReadingEnabled);
+        ReflowableReader.SetDarkMode(isDark);
+        WebReader.SetDarkMode(isDark);
         DictPane.SetDarkMode(isDark);
         GeminiPaneControl.SetDarkMode(isDark);
         _historyWindow?.SetDarkMode(isDark);
+        UpdateWebToolbarState();
 
         SyncFloatingHubState();
 
@@ -840,11 +1080,78 @@ public sealed partial class MainWindow : Window
 
     private void SyncHubPdfState()
     {
+        if (IsLiveWebReaderActive)
+        {
+            string title = string.IsNullOrWhiteSpace(WebReader.CurrentPageTitle)
+                ? "英文精读起始页"
+                : WebReader.CurrentPageTitle;
+
+            HubDocumentTitleText.Text = title;
+            ToolTipService.SetToolTip(HubDocumentTitleText, WebReader.CurrentExternalUrl ?? title);
+
+            HubPdfNavZoomGrid.Visibility = Visibility.Collapsed;
+            HubPdfDarkModeButton.Visibility = Visibility.Collapsed;
+            PdfHeaderTocButton.Visibility = Visibility.Collapsed;
+
+            HubPdfPageSummaryText.Text = "网页";
+            PdfHeaderStatusText.Text = title;
+            UpdatePdfSelectionMenuToggleButton();
+            return;
+        }
+
+        if (IsReflowableReaderActive && ReflowableReader.CurrentDocument is { } doc)
+        {
+            bool multiChapter = doc.Chapters.Count > 1;
+            string currentChapTitle = ReflowableReader.CurrentChapterIndex >= 0 &&
+                                      ReflowableReader.CurrentChapterIndex < doc.Chapters.Count
+                ? doc.Chapters[ReflowableReader.CurrentChapterIndex].Title
+                : string.Empty;
+
+            HubDocumentTitleText.Text = doc.Title;
+            ToolTipService.SetToolTip(HubDocumentTitleText, doc.Title);
+
+            HubPdfNavZoomGrid.Visibility = Visibility.Visible;
+            HubPdfDarkModeButton.Visibility = Visibility.Collapsed;
+            PdfHeaderTocButton.Visibility = doc.HasToc ? Visibility.Visible : Visibility.Collapsed;
+
+            string kindTag = doc.Kind switch
+            {
+                ReadingDocumentKind.Epub => "EPUB",
+                ReadingDocumentKind.Markdown => "MD",
+                ReadingDocumentKind.Text => "TXT",
+                ReadingDocumentKind.Clipboard => "剪贴板",
+                ReadingDocumentKind.Web => "阅读模式",
+                _ => "文档"
+            };
+
+            HubPdfPageSummaryText.Text = multiChapter
+                ? $"第 {ReflowableReader.CurrentChapterIndex + 1} / {doc.Chapters.Count} 章"
+                : kindTag;
+
+            PdfHeaderStatusText.Text = multiChapter
+                ? $"{doc.Title} · {ReflowableReader.CurrentChapterIndex + 1}/{doc.Chapters.Count}" +
+                  (string.IsNullOrWhiteSpace(currentChapTitle) ? string.Empty : $" · {currentChapTitle}")
+                : doc.Title;
+
+            HubPageCountText.Text = $"/ {doc.Chapters.Count}";
+            if (HubPageNumberInput.FocusState == FocusState.Unfocused)
+            {
+                HubPageNumberInput.Text = (ReflowableReader.CurrentChapterIndex + 1).ToString();
+            }
+            HubPdfZoomPercentButton.Content = $"{ReflowableReader.ZoomPercent}%";
+
+            UpdatePdfSelectionMenuToggleButton();
+            return;
+        }
+
         bool hasDoc = PdfReader.HasDocument;
-        HubDocumentTitleText.Text = hasDoc ? ViewModel.DocumentTitle : "未打开 PDF";
-        ToolTipService.SetToolTip(HubDocumentTitleText, hasDoc ? ViewModel.DocumentTitle : "未打开 PDF");
+        HubDocumentTitleText.Text = hasDoc ? ViewModel.DocumentTitle : "未打开文档";
+        ToolTipService.SetToolTip(HubDocumentTitleText, hasDoc ? ViewModel.DocumentTitle : "未打开文档");
 
         HubPdfNavZoomGrid.Visibility = hasDoc ? Visibility.Visible : Visibility.Collapsed;
+        HubPdfDarkModeButton.Visibility = Visibility.Visible;
+        PdfHeaderTocButton.Visibility = Visibility.Collapsed;
+
         HubPdfPageSummaryText.Text = hasDoc
             ? $"{PdfReader.CurrentPageIndex + 1} / {PdfReader.PageCount}"
             : "未打开";
@@ -875,6 +1182,45 @@ public sealed partial class MainWindow : Window
             HubPdfDarkModeButton.ClearValue(Control.ForegroundProperty);
             HubPdfDarkModeButton.ClearValue(Control.BorderBrushProperty);
         }
+
+        UpdatePdfSelectionMenuToggleButton();
+    }
+
+    private void UpdatePdfSelectionMenuToggleButton()
+    {
+        if (PdfHeaderSelectionMenuToggleButton is null)
+        {
+            return;
+        }
+
+        bool autoShow = PdfReader.AutoShowSelectionMenu;
+        PdfHeaderSelectionMenuToggleButton.Content = autoShow ? "高亮菜单:开" : "高亮菜单:关";
+        ApplyModeToggleButtonStyle(PdfHeaderSelectionMenuToggleButton, !autoShow);
+        ToolTipService.SetToolTip(
+            PdfHeaderSelectionMenuToggleButton,
+            autoShow
+                ? "点击关闭全局划词自动弹出高亮菜单（阅读区/离线词典/AI 助手同步生效；关闭后快捷键仍生效，右键选区可临时呼出）"
+                : "已关闭全局划词自动弹出高亮菜单（快捷键仍生效，三栏右键选区均可临时呼出；点击恢复自动弹出）");
+    }
+
+    private void PdfHeaderSelectionMenuToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool next = !PdfReader.AutoShowSelectionMenu;
+        PdfReader.SetAutoShowSelectionMenu(next, showFeedback: !IsReflowableReaderActive && !IsLiveWebReaderActive);
+        ReflowableReader.SetAutoShowSelectionMenu(next, showFeedback: IsReflowableReaderActive);
+        WebReader.SetAutoShowSelectionMenu(next, showFeedback: IsLiveWebReaderActive);
+        DictPane.SetAutoShowSelectionMenu(next);
+        GeminiPaneControl.SetAutoShowSelectionMenu(next);
+        _settingsService.Update(cfg => cfg.AutoShowPdfSelectionMenu = next);
+        UpdatePdfSelectionMenuToggleButton();
+    }
+
+    private void PdfHeaderTocButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsReflowableReaderActive)
+        {
+            ReflowableReader.ToggleTocOverlay();
+        }
     }
 
     private void SyncHubDictState()
@@ -893,10 +1239,6 @@ public sealed partial class MainWindow : Window
         }
 
         HubDictZoomPercentButton.Content = $"{DictPane.ZoomPercent}%";
-        if (HubDictSearchBox.FocusState == FocusState.Unfocused && !string.IsNullOrWhiteSpace(DictPane.LastQuery))
-        {
-            HubDictSearchBox.Text = DictPane.LastQuery;
-        }
     }
 
     private void SyncHubGeminiState()
@@ -1017,13 +1359,914 @@ public sealed partial class MainWindow : Window
             ViewMode = PickerViewMode.List,
             SuggestedStartLocation = PickerLocationId.DocumentsLibrary
         };
-        picker.FileTypeFilter.Add(".pdf");
+        foreach (string ext in SupportedReadingFormats.AllExtensions)
+        {
+            picker.FileTypeFilter.Add(ext);
+        }
         InitializeWithWindow.Initialize(picker, WindowHandle);
 
         var file = await picker.PickSingleFileAsync();
         if (file is not null)
         {
-            await PdfReader.OpenPdfAsync(file.Path, initialPageIndex: 0, initialZoom: _settingsService.Current.PdfZoomFactor);
+            await OpenDocumentAsync(file.Path);
+        }
+    }
+
+    private async Task RestoreInitialReadingSessionAsync(AppSettings s)
+    {
+        bool restoredFromTabs = false;
+
+        await _tabOperationLock.WaitAsync();
+        try
+        {
+            var active = _tabManager.RestoreFromPersisted(
+                s.OpenTabs,
+                s.ActiveTabId,
+                File.Exists,
+                _clipboardTabStorage.TryLoadText);
+
+            _clipboardTabStorage.PruneOrphans(_tabManager.Tabs.Select(t => t.ClipboardStorageKey));
+
+            if (active is not null)
+            {
+                restoredFromTabs = true;
+                await DisplayActiveTabLockedAsync();
+                PersistTabsToSettings();
+            }
+        }
+        finally
+        {
+            _tabOperationLock.Release();
+        }
+
+        if (restoredFromTabs)
+        {
+            return;
+        }
+
+        // Legacy fallback when upgrading from versions without OpenTabs
+        string? lastDocPath = !string.IsNullOrWhiteSpace(s.LastDocumentPath)
+            ? s.LastDocumentPath
+            : s.LastPdfPath;
+
+        if (!string.IsNullOrWhiteSpace(lastDocPath) &&
+            File.Exists(lastDocPath) &&
+            SupportedReadingFormats.IsSupportedFile(lastDocPath))
+        {
+            if (SupportedReadingFormats.IsPdf(lastDocPath))
+            {
+                await OpenDocumentAsync(lastDocPath, s.LastPdfPageIndex);
+            }
+            else
+            {
+                await OpenDocumentAsync(lastDocPath, s.LastReflowableChapterIndex, s.LastReflowableScrollRatio);
+            }
+        }
+    }
+
+    public async Task OpenDocumentAsync(string filePath, int initialPageOrChapter = 0, double initialScrollRatio = 0.0)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            ShowReaderToast("文档文件不存在或已被移动");
+            return;
+        }
+
+        var kind = SupportedReadingFormats.GetKind(filePath);
+        if (kind == ReadingDocumentKind.None)
+        {
+            ShowReaderToast("暂不支持该文件格式（支持 PDF / EPUB / TXT / Markdown）");
+            return;
+        }
+
+        await _tabOperationLock.WaitAsync();
+        try
+        {
+            CaptureActiveTabPosition();
+            var (tab, createdNew) = _tabManager.OpenOrActivateFile(
+                filePath,
+                kind,
+                title: null,
+                initialPositionIndex: initialPageOrChapter,
+                initialScrollRatio: initialScrollRatio);
+
+            bool ok = await DisplayActiveTabLockedAsync();
+            if (!ok && createdNew)
+            {
+                _tabManager.CloseTab(tab.TabId);
+                await DisplayActiveTabLockedAsync();
+            }
+            PersistTabsToSettings();
+        }
+        finally
+        {
+            _tabOperationLock.Release();
+        }
+    }
+
+    public async Task OpenClipboardReadingAsync()
+    {
+        string text;
+        try
+        {
+            var pkg = Clipboard.GetContent();
+            if (pkg is null || !pkg.Contains(StandardDataFormats.Text))
+            {
+                ShowReaderToast("剪贴板中没有文本内容");
+                return;
+            }
+
+            text = await pkg.GetTextAsync();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                ShowReaderToast("剪贴板文本为空");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowReaderToast($"读取剪贴板失败：{ex.Message}");
+            return;
+        }
+
+        await _tabOperationLock.WaitAsync();
+        try
+        {
+            CaptureActiveTabPosition();
+            var (tab, createdNew) = _tabManager.OpenOrActivateClipboard(text);
+            if (createdNew && !string.IsNullOrWhiteSpace(tab.ClipboardText))
+            {
+                tab.ClipboardStorageKey = _clipboardTabStorage.SaveText(tab.TabId, tab.ClipboardText);
+            }
+
+            bool ok = await DisplayActiveTabLockedAsync();
+            if (ok)
+            {
+                PersistTabsToSettings();
+                ReflowableReader.ShowToast(createdNew
+                    ? "已从剪贴板新建精读标签"
+                    : "已切换到相同的剪贴板标签");
+            }
+        }
+        finally
+        {
+            _tabOperationLock.Release();
+        }
+    }
+
+    private async Task ActivateTabByIdAsync(string tabId)
+    {
+        await _tabOperationLock.WaitAsync();
+        try
+        {
+            if (string.Equals(_tabManager.ActiveTabId, tabId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            CaptureActiveTabPosition();
+            if (!_tabManager.Activate(tabId))
+            {
+                return;
+            }
+
+            await DisplayActiveTabLockedAsync();
+            PersistTabsToSettings();
+        }
+        finally
+        {
+            _tabOperationLock.Release();
+        }
+    }
+
+    private async Task CycleTabAsync(int step)
+    {
+        await _tabOperationLock.WaitAsync();
+        try
+        {
+            if (_tabManager.Count < 2) return;
+            CaptureActiveTabPosition();
+            _tabManager.CycleActive(step);
+            await DisplayActiveTabLockedAsync();
+            PersistTabsToSettings();
+        }
+        finally
+        {
+            _tabOperationLock.Release();
+        }
+    }
+
+    private async Task CloseActiveTabAsync()
+    {
+        string? activeId = _tabManager.ActiveTabId;
+        if (!string.IsNullOrEmpty(activeId))
+        {
+            await CloseTabAsync(activeId);
+        }
+    }
+
+    private async Task CloseTabAsync(string tabId)
+    {
+        await _tabOperationLock.WaitAsync();
+        try
+        {
+            if (!string.Equals(_tabManager.ActiveTabId, tabId, StringComparison.Ordinal))
+            {
+                CaptureActiveTabPosition();
+            }
+
+            var (removed, nextActive, activeChanged) = _tabManager.CloseTab(tabId);
+            if (removed is null) return;
+
+            if (removed.IsClipboard)
+            {
+                _clipboardTabStorage.Delete(removed.ClipboardStorageKey);
+            }
+
+            // Release underlying file handles if the closed tab was currently loaded in a reader host
+            if (removed.IsPdf &&
+                PdfReader.HasDocument &&
+                string.Equals(PdfReader.CurrentFilePath, removed.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                await PdfReader.CloseDocumentAsync();
+                ViewModel.DocumentTitle = string.Empty;
+                ViewModel.PageCount = 0;
+                ViewModel.CurrentPageIndex = 0;
+            }
+            else if (removed.IsWeb &&
+                     string.Equals(_loadedWebTabId, removed.TabId, StringComparison.Ordinal))
+            {
+                _loadedWebTabId = null;
+                if (_isWebReaderModeActive)
+                {
+                    _isWebReaderModeActive = false;
+                    ReflowableReader.CloseCurrentDocument();
+                    _loadedReflowableTabId = null;
+                }
+                WebReader.ClearSelection(notifyWebView: false);
+            }
+            else if (!removed.IsPdf &&
+                     !removed.IsWeb &&
+                     string.Equals(_loadedReflowableTabId, removed.TabId, StringComparison.Ordinal))
+            {
+                ReflowableReader.CloseCurrentDocument();
+                _loadedReflowableTabId = null;
+            }
+
+            if (nextActive is null)
+            {
+                _isWebReaderModeActive = false;
+                _loadedWebTabId = null;
+                WebToolbarBorder.Visibility = Visibility.Collapsed;
+                WebReader.ClearSelection(notifyWebView: false);
+                WebReader.Visibility = Visibility.Collapsed;
+                ReflowableReader.CloseCurrentDocument();
+                _loadedReflowableTabId = null;
+                ReflowableReader.Visibility = Visibility.Collapsed;
+                if (PdfReader.HasDocument)
+                {
+                    await PdfReader.CloseDocumentAsync();
+                    ViewModel.DocumentTitle = string.Empty;
+                    ViewModel.PageCount = 0;
+                    ViewModel.CurrentPageIndex = 0;
+                }
+                PdfReader.Visibility = Visibility.Visible;
+                RebuildReaderTabStrip();
+                SyncHubPdfState();
+            }
+            else if (activeChanged)
+            {
+                await DisplayActiveTabLockedAsync();
+            }
+            else
+            {
+                RebuildReaderTabStrip();
+                SyncHubPdfState();
+            }
+
+            PersistTabsToSettings();
+        }
+        finally
+        {
+            _tabOperationLock.Release();
+        }
+    }
+
+    public async Task OpenWebTabAsync(string? url = null, bool focusAddressBar = false)
+    {
+        await _tabOperationLock.WaitAsync();
+        try
+        {
+            CaptureActiveTabPosition();
+            _tabManager.OpenWebTab(url);
+            await DisplayActiveTabLockedAsync();
+            PersistTabsToSettings();
+        }
+        finally
+        {
+            _tabOperationLock.Release();
+        }
+
+        if (focusAddressBar)
+        {
+            FocusWebAddressBox();
+        }
+    }
+
+    private async Task FocusOrOpenWebTabAsync()
+    {
+        if (_tabManager.ActiveTab is { IsWeb: true })
+        {
+            FocusWebAddressBox();
+            return;
+        }
+
+        await OpenWebTabAsync(url: null, focusAddressBar: true);
+    }
+
+    private void FocusWebAddressBox()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (WebToolbarBorder.Visibility == Visibility.Visible)
+            {
+                WebAddressBox.Focus(FocusState.Programmatic);
+                WebAddressBox.SelectAll();
+            }
+        });
+    }
+
+    private async Task<bool> DisplayActiveTabLockedAsync()
+    {
+        _isWebReaderModeActive = false;
+        var tab = _tabManager.ActiveTab;
+        if (tab is null)
+        {
+            WebToolbarBorder.Visibility = Visibility.Collapsed;
+            WebReader.Visibility = Visibility.Collapsed;
+            ReflowableReader.Visibility = Visibility.Collapsed;
+            PdfReader.Visibility = Visibility.Visible;
+            RebuildReaderTabStrip();
+            SyncHubPdfState();
+            return true;
+        }
+
+        _isSwitchingTab = true;
+        try
+        {
+            if (tab.IsWeb)
+            {
+                PdfReader.ClearSelection();
+                ReflowableReader.ClearSelection();
+                PdfReader.Visibility = Visibility.Collapsed;
+                ReflowableReader.Visibility = Visibility.Collapsed;
+                WebToolbarBorder.Visibility = Visibility.Visible;
+                WebReader.Visibility = Visibility.Visible;
+
+                bool alreadyLoaded = string.Equals(_loadedWebTabId, tab.TabId, StringComparison.Ordinal);
+                if (!alreadyLoaded)
+                {
+                    _loadedWebTabId = tab.TabId;
+                    await WebReader.NavigateToUrlOrStartPageAsync(tab.Url);
+                }
+
+                UpdateWebToolbarState();
+                RebuildReaderTabStrip();
+                SyncHubPdfState();
+                return true;
+            }
+
+            WebToolbarBorder.Visibility = Visibility.Collapsed;
+            WebReader.ClearSelection(notifyWebView: false);
+            WebReader.Visibility = Visibility.Collapsed;
+
+            if (tab.IsPdf)
+            {
+                ReflowableReader.ClearSelection();
+                ReflowableReader.Visibility = Visibility.Collapsed;
+                PdfReader.Visibility = Visibility.Visible;
+
+                bool alreadyLoaded = PdfReader.HasDocument &&
+                                     !string.IsNullOrWhiteSpace(tab.FilePath) &&
+                                     string.Equals(PdfReader.CurrentFilePath, tab.FilePath, StringComparison.OrdinalIgnoreCase);
+
+                if (alreadyLoaded)
+                {
+                    ViewModel.DocumentTitle = tab.Title;
+                    ViewModel.PageCount = PdfReader.PageCount;
+                    ViewModel.CurrentPageIndex = PdfReader.CurrentPageIndex;
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(tab.FilePath) || !File.Exists(tab.FilePath))
+                    {
+                        ShowReaderToast("PDF 文件不存在或已被移动");
+                        return false;
+                    }
+
+                    bool ok = await PdfReader.OpenPdfAsync(
+                        tab.FilePath,
+                        initialPageIndex: tab.PositionIndex,
+                        initialZoom: _settingsService.Current.PdfZoomFactor,
+                        initialPageFraction: tab.ScrollRatio);
+                    if (!ok)
+                    {
+                        return false;
+                    }
+                }
+
+                RebuildReaderTabStrip();
+                SyncHubPdfState();
+                return true;
+            }
+            else
+            {
+                PdfReader.ClearSelection();
+                PdfReader.Visibility = Visibility.Collapsed;
+                ReflowableReader.Visibility = Visibility.Visible;
+
+                bool alreadyLoaded = ReflowableReader.HasDocument &&
+                                     string.Equals(_loadedReflowableTabId, tab.TabId, StringComparison.Ordinal);
+
+                if (alreadyLoaded)
+                {
+                    _localDictServer.SetActiveReaderDocument(ReflowableReader.CurrentDocument);
+                }
+                else
+                {
+                    try
+                    {
+                        LoadedReflowableDocument doc;
+                        if (tab.IsClipboard)
+                        {
+                            string raw = tab.ClipboardText
+                                         ?? _clipboardTabStorage.TryLoadText(tab.ClipboardStorageKey)
+                                         ?? string.Empty;
+                            tab.ClipboardText = raw;
+                            doc = TextAndMarkdownLoader.LoadFromClipboardText(raw, tab.Title);
+                        }
+                        else if (tab.Kind == ReadingDocumentKind.Epub)
+                        {
+                            if (string.IsNullOrWhiteSpace(tab.FilePath) || !File.Exists(tab.FilePath))
+                            {
+                                ShowReaderToast("EPUB 文件不存在或已被移动");
+                                return false;
+                            }
+                            doc = await Task.Run(() => EpubDocumentLoader.LoadFromFile(tab.FilePath));
+                            _tabManager.UpdateTabTitle(tab.TabId, doc.Title);
+                        }
+                        else
+                        {
+                            if (string.IsNullOrWhiteSpace(tab.FilePath) || !File.Exists(tab.FilePath))
+                            {
+                                ShowReaderToast("文档文件不存在或已被移动");
+                                return false;
+                            }
+                            doc = await Task.Run(() => TextAndMarkdownLoader.LoadFromFile(tab.FilePath));
+                            _tabManager.UpdateTabTitle(tab.TabId, doc.Title);
+                        }
+
+                        _loadedReflowableTabId = tab.TabId;
+                        await ReflowableReader.OpenDocumentAsync(doc, tab.PositionIndex, tab.ScrollRatio);
+                    }
+                    catch (Exception ex)
+                    {
+                        _loadedReflowableTabId = null;
+                        ShowReaderToast($"打开文档失败：{ex.Message}");
+                        return false;
+                    }
+                }
+
+                RebuildReaderTabStrip();
+                SyncHubPdfState();
+                return true;
+            }
+        }
+        finally
+        {
+            _isSwitchingTab = false;
+        }
+    }
+
+    private void CaptureActiveTabPosition()
+    {
+        if (_isSwitchingTab) return;
+        var active = _tabManager.ActiveTab;
+        if (active is null) return;
+
+        if (active.IsPdf)
+        {
+            if (PdfReader.HasDocument &&
+                string.Equals(PdfReader.CurrentFilePath, active.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                var (pageIdx, fraction) = PdfReader.GetCurrentScrollAnchor();
+                _tabManager.UpdateActivePosition(pageIdx, fraction);
+            }
+        }
+        else if (ReflowableReader.HasDocument &&
+                 string.Equals(_loadedReflowableTabId, active.TabId, StringComparison.Ordinal))
+        {
+            _tabManager.UpdateActivePosition(ReflowableReader.CurrentChapterIndex, ReflowableReader.CurrentScrollRatio);
+        }
+    }
+
+    private void PersistTabsToSettings(bool immediate = false)
+    {
+        var exported = _tabManager.ExportPersistedTabs();
+        string? activeId = _tabManager.ActiveTabId;
+        var active = _tabManager.ActiveTab;
+
+        _settingsService.Update(cfg =>
+        {
+            cfg.OpenTabs = exported;
+            cfg.ActiveTabId = activeId;
+
+            if (active is not null && !active.IsClipboard && !string.IsNullOrWhiteSpace(active.FilePath))
+            {
+                cfg.LastDocumentPath = active.FilePath;
+                if (active.IsPdf)
+                {
+                    cfg.LastPdfPath = active.FilePath;
+                    cfg.LastPdfPageIndex = active.PositionIndex;
+                }
+                else
+                {
+                    cfg.LastReflowableChapterIndex = active.PositionIndex;
+                    cfg.LastReflowableScrollRatio = active.ScrollRatio;
+                }
+            }
+            else if (exported.Count == 0)
+            {
+                cfg.LastDocumentPath = null;
+                cfg.LastPdfPath = null;
+                cfg.LastPdfPageIndex = 0;
+                cfg.LastReflowableChapterIndex = 0;
+                cfg.LastReflowableScrollRatio = 0;
+            }
+        }, immediate: immediate);
+    }
+
+    private void RebuildReaderTabStrip()
+    {
+        if (ReaderTabStripBorder is null || ReaderTabsPanel is null)
+        {
+            return;
+        }
+
+        if (!_tabManager.ShouldShowTabBar)
+        {
+            ReaderTabStripBorder.Visibility = Visibility.Collapsed;
+            ReaderTabsPanel.Children.Clear();
+            return;
+        }
+
+        ReaderTabStripBorder.Visibility = Visibility.Visible;
+        ReaderTabsPanel.Children.Clear();
+
+        FrameworkElement? activeTabElement = null;
+        var handCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
+
+        foreach (var tab in _tabManager.Tabs)
+        {
+            bool isActive = string.Equals(tab.TabId, _tabManager.ActiveTabId, StringComparison.Ordinal);
+            string tabId = tab.TabId;
+
+            var tabBorder = new Border
+            {
+                Height = 24,
+                MaxWidth = 192,
+                MinWidth = 68,
+                CornerRadius = new CornerRadius(5),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(7, 0, 3, 0),
+                Background = isActive
+                    ? ThemeHelper.AccentSoftBgBrush(_isDarkMode)
+                    : new SolidColorBrush(Colors.Transparent),
+                BorderBrush = isActive
+                    ? ThemeHelper.AccentBlueBrush(_isDarkMode)
+                    : new SolidColorBrush(Colors.Transparent)
+            };
+            SetProtectedCursor(tabBorder, handCursor);
+
+            var contentGrid = new Grid
+            {
+                ColumnSpacing = 5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var kindDot = new Border
+            {
+                Width = 6,
+                Height = 6,
+                CornerRadius = new CornerRadius(3),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = GetTabKindDotBrush(tab.Kind)
+            };
+            Grid.SetColumn(kindDot, 0);
+            contentGrid.Children.Add(kindDot);
+
+            var titleBlock = new TextBlock
+            {
+                Text = tab.Title,
+                FontSize = 11,
+                FontWeight = isActive ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                Foreground = isActive
+                    ? ThemeHelper.AccentSoftFgBrush(_isDarkMode)
+                    : ThemeHelper.TextSecondaryBrush(_isDarkMode),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(titleBlock, 1);
+            contentGrid.Children.Add(titleBlock);
+
+            var closeButton = new Button
+            {
+                Width = 18,
+                Height = 18,
+                MinWidth = 18,
+                MinHeight = 18,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Opacity = isActive ? 0.85 : 0.62,
+                Content = new FontIcon
+                {
+                    Glyph = "\uE711",
+                    FontSize = 8.5,
+                    Foreground = isActive
+                        ? ThemeHelper.AccentSoftFgBrush(_isDarkMode)
+                        : ThemeHelper.TextMutedBrush(_isDarkMode)
+                }
+            };
+            ToolTipService.SetToolTip(closeButton, "关闭标签 (Ctrl+W)");
+            closeButton.Click += async (_, _) => await CloseTabAsync(tabId);
+            Grid.SetColumn(closeButton, 2);
+            contentGrid.Children.Add(closeButton);
+
+            tabBorder.Child = contentGrid;
+
+            string kindLabel = tab.Kind switch
+            {
+                ReadingDocumentKind.Pdf => "PDF",
+                ReadingDocumentKind.Epub => "EPUB",
+                ReadingDocumentKind.Markdown => "Markdown",
+                ReadingDocumentKind.Text => "TXT",
+                ReadingDocumentKind.Clipboard => "剪贴板精读",
+                ReadingDocumentKind.Web => "网页精读",
+                _ => "文档"
+            };
+            string tip = tab.IsClipboard
+                ? $"{tab.Title}\n[{kindLabel}]  Ctrl+Tab 切换 · Ctrl+W 关闭"
+                : tab.IsWeb
+                    ? $"{tab.Title}\n[{kindLabel}] {(string.IsNullOrWhiteSpace(tab.Url) ? "起始页" : tab.Url)}"
+                    : $"{tab.Title}\n[{kindLabel}] {tab.FilePath}";
+            ToolTipService.SetToolTip(tabBorder, tip);
+
+            tabBorder.PointerEntered += (_, _) =>
+            {
+                if (!isActive)
+                {
+                    tabBorder.Background = ThemeHelper.StatusNeutralColors(_isDarkMode).Bg;
+                    closeButton.Opacity = 0.9;
+                }
+            };
+            tabBorder.PointerExited += (_, _) =>
+            {
+                if (!isActive)
+                {
+                    tabBorder.Background = new SolidColorBrush(Colors.Transparent);
+                    closeButton.Opacity = 0.62;
+                }
+            };
+            tabBorder.PointerPressed += (_, args) =>
+            {
+                if (!args.GetCurrentPoint(tabBorder).Properties.IsLeftButtonPressed) return;
+                if (IsInsideButton(args.OriginalSource as DependencyObject)) return;
+                args.Handled = true;
+                _ = ActivateTabByIdAsync(tabId);
+            };
+
+            ReaderTabsPanel.Children.Add(tabBorder);
+            if (isActive)
+            {
+                activeTabElement = tabBorder;
+            }
+        }
+
+        if (activeTabElement is not null)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    activeTabElement.StartBringIntoView();
+                }
+                catch
+                {
+                    // Ignore if visual tree changed before bring-into-view
+                }
+            });
+        }
+    }
+
+    private SolidColorBrush GetTabKindDotBrush(ReadingDocumentKind kind) => kind switch
+    {
+        ReadingDocumentKind.Pdf => ThemeHelper.AccentBlueBrush(_isDarkMode),
+        ReadingDocumentKind.Epub => new SolidColorBrush(Windows.UI.Color.FromArgb(255, 16, 185, 129)),
+        ReadingDocumentKind.Clipboard => new SolidColorBrush(Windows.UI.Color.FromArgb(255, 245, 158, 11)),
+        ReadingDocumentKind.Web => new SolidColorBrush(Windows.UI.Color.FromArgb(255, 139, 92, 246)),
+        _ => ThemeHelper.TextMutedBrush(_isDarkMode)
+    };
+
+    private void HandleWebNavigationStateChanged(string? externalUrl, string pageTitle)
+    {
+        if (_tabManager.ActiveTab is { IsWeb: true } activeWeb &&
+            string.Equals(_loadedWebTabId, activeWeb.TabId, StringComparison.Ordinal))
+        {
+            bool changed = !string.Equals(activeWeb.Url, externalUrl, StringComparison.Ordinal) ||
+                           !string.Equals(activeWeb.Title, pageTitle, StringComparison.Ordinal);
+            if (changed)
+            {
+                _tabManager.UpdateTabWebLocation(activeWeb.TabId, externalUrl, pageTitle);
+                RebuildReaderTabStrip();
+                PersistTabsToSettings();
+            }
+        }
+
+        UpdateWebToolbarState();
+        SyncHubPdfState();
+    }
+
+    private void UpdateWebToolbarState()
+    {
+        if (WebToolbarBorder is null || WebSearchEngineButton is null || WebReaderModeButton is null)
+        {
+            return;
+        }
+
+        WebBackButton.IsEnabled = WebReader.CanGoBack;
+        WebForwardButton.IsEnabled = WebReader.CanGoForward;
+
+        if (WebAddressBox.FocusState == FocusState.Unfocused)
+        {
+            WebAddressBox.Text = WebReader.CurrentExternalUrl ?? string.Empty;
+        }
+
+        string engineName = WebNavigationHelper.GetEngineDisplayName(_webSearchEngine);
+        WebSearchEngineButton.Content = engineName;
+        ToolTipService.SetToolTip(
+            WebSearchEngineButton,
+            $"当前搜索引擎：{engineName}（点击切换 Bing / Google）");
+
+        bool canUseReaderMode = !WebReader.IsOnStartPage || _isWebReaderModeActive;
+        WebReaderModeButton.IsEnabled = canUseReaderMode;
+        WebReaderModeButton.Content = _isWebReaderModeActive ? "原网页" : "阅读模式";
+        ApplyModeToggleButtonStyle(WebReaderModeButton, _isWebReaderModeActive);
+        ToolTipService.SetToolTip(
+            WebReaderModeButton,
+            _isWebReaderModeActive
+                ? "当前处于净化阅读模式（点击切回原网页）"
+                : "一键净化正文进入精读排版（恢复单击选词），再点切回原网页");
+    }
+
+    private async Task NavigateActiveWebInputAsync(string rawInput)
+    {
+        string? resolved = WebNavigationHelper.ResolveAddressInput(rawInput, _webSearchEngine);
+        if (_isWebReaderModeActive)
+        {
+            ExitWebReaderMode();
+        }
+
+        await WebReader.NavigateToUrlOrStartPageAsync(resolved);
+        UpdateWebToolbarState();
+    }
+
+    private void ExitWebReaderMode()
+    {
+        if (!_isWebReaderModeActive) return;
+        _isWebReaderModeActive = false;
+        ReflowableReader.ClearSelection();
+        ReflowableReader.Visibility = Visibility.Collapsed;
+        WebReader.Visibility = Visibility.Visible;
+        UpdateWebToolbarState();
+        SyncHubPdfState();
+    }
+
+    private void WebBackButton_Click(object sender, RoutedEventArgs e)
+    {
+        ExitWebReaderMode();
+        WebReader.GoBack();
+    }
+
+    private void WebForwardButton_Click(object sender, RoutedEventArgs e)
+    {
+        ExitWebReaderMode();
+        WebReader.GoForward();
+    }
+
+    private void WebReloadButton_Click(object sender, RoutedEventArgs e)
+    {
+        ExitWebReaderMode();
+        WebReader.Reload();
+    }
+
+    private async void WebAddressBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            await NavigateActiveWebInputAsync(WebAddressBox.Text);
+        }
+    }
+
+    private void WebAddressBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        WebAddressBox.SelectAll();
+    }
+
+    private void WebSearchEngineButton_Click(object sender, RoutedEventArgs e)
+    {
+        _webSearchEngine = _webSearchEngine == WebSearchEngineKind.Bing
+            ? WebSearchEngineKind.Google
+            : WebSearchEngineKind.Bing;
+        _settingsService.Update(cfg => cfg.WebSearchEngine = _webSearchEngine);
+        WebReader.SetSearchEngine(_webSearchEngine);
+        UpdateWebToolbarState();
+        ShowReaderToast($"已切换搜索引擎为 {WebNavigationHelper.GetEngineDisplayName(_webSearchEngine)}");
+    }
+
+    private async void WebReaderModeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isWebReaderModeActive)
+        {
+            ExitWebReaderMode();
+            return;
+        }
+
+        if (WebReader.IsOnStartPage)
+        {
+            WebReader.ShowToast("请先打开一篇英文网页文章后再开启阅读模式");
+            return;
+        }
+
+        WebReaderModeButton.IsEnabled = false;
+        try
+        {
+            var articleDoc = await WebReader.ExtractArticleForReaderModeAsync();
+            if (articleDoc is null)
+            {
+                WebReader.ShowToast("当前页面暂未识别到可净化正文，可继续在原网页双击查词或拖选");
+                return;
+            }
+
+            _isWebReaderModeActive = true;
+            _loadedReflowableTabId = "__web_reader_mode__:" + (_tabManager.ActiveTabId ?? string.Empty);
+            WebReader.ClearSelection(notifyWebView: false);
+            WebReader.Visibility = Visibility.Collapsed;
+            ReflowableReader.Visibility = Visibility.Visible;
+
+            await ReflowableReader.OpenDocumentAsync(articleDoc, initialChapterIndex: 0, initialScrollRatio: 0.0);
+            SyncHubPdfState();
+            ReflowableReader.ShowToast("已进入正文净化阅读模式（支持单击选词，点「原网页」可返回）");
+        }
+        finally
+        {
+            UpdateWebToolbarState();
+        }
+    }
+
+    private void ReaderTabScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (ReaderTabScrollViewer.ScrollableWidth <= 0) return;
+        int delta = e.GetCurrentPoint(ReaderTabScrollViewer).Properties.MouseWheelDelta;
+        double target = Math.Clamp(
+            ReaderTabScrollViewer.HorizontalOffset - delta * 0.6,
+            0,
+            ReaderTabScrollViewer.ScrollableWidth);
+        ReaderTabScrollViewer.ChangeView(target, null, null, disableAnimation: false);
+        e.Handled = true;
+    }
+
+    private void ShowReaderToast(string message)
+    {
+        if (IsLiveWebReaderActive)
+        {
+            WebReader.ShowToast(message);
+        }
+        else if (IsReflowableReaderActive)
+        {
+            ReflowableReader.ShowToast(message);
+        }
+        else
+        {
+            PdfReader.ShowToast(message);
         }
     }
 
@@ -1074,6 +2317,7 @@ public sealed partial class MainWindow : Window
                 dialog.LookupGestureChanged += gesture =>
                 {
                     PdfReader.LookupGesture = gesture;
+                    ReflowableReader.LookupGesture = gesture;
                     _settingsService.Update(s => s.WordLookupGesture = gesture);
                 };
                 dialog.AutoPronounceChanged += enabled =>
@@ -1101,6 +2345,10 @@ public sealed partial class MainWindow : Window
                 dialog.PdfActionShortcutsChanged += updatedShortcuts =>
                 {
                     ApplyPdfActionShortcuts(updatedShortcuts, persist: true);
+                };
+                dialog.AiPromptsChanged += updatedPrompts =>
+                {
+                    _settingsService.Update(s => s.AiPrompts = updatedPrompts.Clone());
                 };
 
                 await dialog.ShowAsync();
@@ -1136,6 +2384,8 @@ public sealed partial class MainWindow : Window
         _pdfShortcuts = normalized;
 
         PdfReader.UpdateActionShortcutHints(_pdfShortcuts);
+        ReflowableReader.UpdateActionShortcutHints(_pdfShortcuts);
+        WebReader.UpdateActionShortcutHints(_pdfShortcuts);
         DictPane.UpdatePdfActionShortcuts(_pdfShortcuts);
         GeminiPaneControl.UpdatePdfActionShortcuts(_pdfShortcuts);
 
@@ -1149,7 +2399,18 @@ public sealed partial class MainWindow : Window
     private void TriggerPdfSelectionActionFromShortcut(PdfSelectionAction action)
     {
         if (_isModalDialogOpen || _hubIsOpen) return;
-        PdfReader.TriggerSelectionAction(action);
+        if (IsLiveWebReaderActive)
+        {
+            WebReader.TriggerSelectionAction(action);
+        }
+        else if (IsReflowableReaderActive)
+        {
+            ReflowableReader.TriggerSelectionAction(action);
+        }
+        else
+        {
+            PdfReader.TriggerSelectionAction(action);
+        }
     }
 
     private void ApplySplitPreset(double ratio)
@@ -1270,14 +2531,6 @@ public sealed partial class MainWindow : Window
                 HubPageNumberInput.SelectAll();
             });
         }
-        else if (target == PendingHubFocus.DictSearch)
-        {
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                HubDictSearchBox.Focus(FocusState.Programmatic);
-                HubDictSearchBox.SelectAll();
-            });
-        }
     }
 
     private void PositionFabFromRelative()
@@ -1352,22 +2605,64 @@ public sealed partial class MainWindow : Window
                 e.Handled = true;
                 return;
             }
-            PdfReader.ClearSelection();
+            if (IsReflowableReaderActive && ReflowableReader.IsTocVisible)
+            {
+                ReflowableReader.HideTocOverlay();
+                e.Handled = true;
+                return;
+            }
+            var focusedPane = ResolvePaneKindForElement(
+                RootGrid.XamlRoot is not null
+                    ? FocusManager.GetFocusedElement(RootGrid.XamlRoot) as DependencyObject
+                    : null);
+            if (focusedPane == WorkspacePaneKind.Dictionary)
+            {
+                DictPane.ClearSelection();
+            }
+            else if (focusedPane == WorkspacePaneKind.Gemini)
+            {
+                GeminiPaneControl.ClearSelection();
+            }
+            else if (IsLiveWebReaderActive)
+            {
+                WebReader.ClearSelection();
+            }
+            else if (IsReflowableReaderActive)
+            {
+                ReflowableReader.ClearSelection();
+            }
+            else
+            {
+                PdfReader.ClearSelection();
+            }
             return;
         }
 
-        // User-configurable shortcuts for the PDF floating selection secondary menu
+        // User-configurable shortcuts for the floating highlight menu (strictly scoped to current focused pane)
         if (!_hubIsOpen &&
-            PdfReader.HasActiveSelection &&
             !IsTextInputFocused() &&
             _pdfShortcuts.TryMatch((int)e.Key, ctrlDown, altDown, shiftDown, out var matchedPdfAction))
         {
-            e.Handled = true;
-            if (!e.KeyStatus.WasKeyDown)
+            var focusedPane = ResolvePaneKindForElement(
+                RootGrid.XamlRoot is not null
+                    ? FocusManager.GetFocusedElement(RootGrid.XamlRoot) as DependencyObject
+                    : null);
+            bool hasTargetSelection = focusedPane switch
             {
-                PdfReader.TriggerSelectionAction(matchedPdfAction);
+                WorkspacePaneKind.Dictionary => DictPane.HasActiveSelection,
+                WorkspacePaneKind.Gemini => GeminiPaneControl.HasActiveSelection,
+                _ => HasActiveReadingSelection
+            };
+
+            if (hasTargetSelection)
+            {
+                e.Handled = true;
+                if (!e.KeyStatus.WasKeyDown)
+                {
+                    TriggerSelectionActionForPane(focusedPane, matchedPdfAction);
+                }
+                return;
             }
-            return;
         }
 
         if (e.Key == VirtualKey.F11)
@@ -1389,9 +2684,33 @@ public sealed partial class MainWindow : Window
 
         switch (e.Key)
         {
+            case VirtualKey.Tab when !altDown:
+                if (_tabManager.Count >= 2)
+                {
+                    e.Handled = true;
+                    await CycleTabAsync(shiftDown ? -1 : 1);
+                }
+                break;
+            case VirtualKey.L when !shiftDown && !altDown:
+                e.Handled = true;
+                FloatingHubFlyout.Hide();
+                await FocusOrOpenWebTabAsync();
+                break;
+            case VirtualKey.W when !shiftDown && !altDown:
+                if (_tabManager.ActiveTab is not null)
+                {
+                    e.Handled = true;
+                    await CloseActiveTabAsync();
+                }
+                break;
             case VirtualKey.D when shiftDown:
                 e.Handled = true;
                 ApplyTheme(!_isDarkMode, _pdfDarkReadingEnabled, persist: true);
+                break;
+            case VirtualKey.V when shiftDown:
+                e.Handled = true;
+                FloatingHubFlyout.Hide();
+                await OpenClipboardReadingAsync();
                 break;
             case VirtualKey.O:
                 e.Handled = true;
@@ -1399,7 +2718,7 @@ public sealed partial class MainWindow : Window
                 await OpenPdfWithPickerAsync();
                 break;
             case VirtualKey.G:
-                if (PdfReader.HasDocument)
+                if (IsReflowableReaderActive ? ReflowableReader.HasDocument : PdfReader.HasDocument)
                 {
                     e.Handled = true;
                     ShowFloatingHub(PendingHubFocus.PageJump);
@@ -1407,8 +2726,7 @@ public sealed partial class MainWindow : Window
                 break;
             case VirtualKey.K:
                 e.Handled = true;
-                EnsureToolPaneVisible(0);
-                ShowFloatingHub(PendingHubFocus.DictSearch);
+                FocusDictSearchBox();
                 break;
             case VirtualKey.H:
                 e.Handled = true;
@@ -1434,7 +2752,7 @@ public sealed partial class MainWindow : Window
 
     private void RootGrid_GlobalPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (_isModalDialogOpen || _hubIsOpen || !PdfReader.HasActiveSelection) return;
+        if (_isModalDialogOpen || _hubIsOpen) return;
 
         var props = e.GetCurrentPoint(RootGrid).Properties;
         int mouseVk = props.IsXButton1Pressed
@@ -1443,6 +2761,15 @@ public sealed partial class MainWindow : Window
                 ? ShortcutBinding.VkXButton2
                 : 0;
         if (mouseVk == 0) return;
+
+        var targetPane = ResolvePaneKindForElement(e.OriginalSource as DependencyObject);
+        bool hasTargetSelection = targetPane switch
+        {
+            WorkspacePaneKind.Dictionary => DictPane.HasActiveSelection,
+            WorkspacePaneKind.Gemini => GeminiPaneControl.HasActiveSelection,
+            _ => HasActiveReadingSelection
+        };
+        if (!hasTargetSelection) return;
 
         var ctrlState = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control);
         bool ctrlDown = (ctrlState & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
@@ -1454,7 +2781,37 @@ public sealed partial class MainWindow : Window
         if (_pdfShortcuts.TryMatch(mouseVk, ctrlDown, altDown, shiftDown, out var matchedAction))
         {
             e.Handled = true;
-            PdfReader.TriggerSelectionAction(matchedAction);
+            TriggerSelectionActionForPane(targetPane, matchedAction);
+        }
+    }
+
+    private WorkspacePaneKind ResolvePaneKindForElement(DependencyObject? element)
+    {
+        var current = element;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, DictPaneHost)) return WorkspacePaneKind.Dictionary;
+            if (ReferenceEquals(current, GeminiPaneHost)) return WorkspacePaneKind.Gemini;
+            if (ReferenceEquals(current, PdfPaneHost)) return WorkspacePaneKind.Pdf;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return WorkspacePaneKind.Pdf;
+    }
+
+    private void TriggerSelectionActionForPane(WorkspacePaneKind pane, PdfSelectionAction action)
+    {
+        if (_isModalDialogOpen || _hubIsOpen) return;
+        switch (pane)
+        {
+            case WorkspacePaneKind.Dictionary:
+                DictPane.TriggerSelectionAction(action);
+                break;
+            case WorkspacePaneKind.Gemini:
+                GeminiPaneControl.TriggerSelectionAction(action);
+                break;
+            default:
+                TriggerPdfSelectionActionFromShortcut(action);
+                break;
         }
     }
 
@@ -1710,19 +3067,56 @@ public sealed partial class MainWindow : Window
     private async void OpenDictManager_Click(object sender, RoutedEventArgs e) => await ShowDictionaryManagerAsync();
     private async void OpenSettings_Click(object sender, RoutedEventArgs e) => await ShowSettingsDialogAsync();
 
-    // PDF Hub Actions
+    // Reading Hub Actions
     private async void HubOpenPdfButton_Click(object sender, RoutedEventArgs e)
     {
         FloatingHubFlyout.Hide();
         await OpenPdfWithPickerAsync();
     }
 
+    private async void HubClipboardReadButton_Click(object sender, RoutedEventArgs e)
+    {
+        FloatingHubFlyout.Hide();
+        await OpenClipboardReadingAsync();
+    }
+
+    private async void HubWebReadButton_Click(object sender, RoutedEventArgs e)
+    {
+        FloatingHubFlyout.Hide();
+        await FocusOrOpenWebTabAsync();
+    }
+
     private void HubPdfDarkModeButton_Click(object sender, RoutedEventArgs e) => PdfReader.ToggleDarkMode();
-    private void HubPrevPageButton_Click(object sender, RoutedEventArgs e) => PdfReader.PreviousPage();
-    private void HubNextPageButton_Click(object sender, RoutedEventArgs e) => PdfReader.NextPage();
-    private void HubPdfZoomOutButton_Click(object sender, RoutedEventArgs e) => PdfReader.AdjustZoom(-0.15);
-    private void HubPdfZoomInButton_Click(object sender, RoutedEventArgs e) => PdfReader.AdjustZoom(0.15);
-    private void HubPdfZoomResetButton_Click(object sender, RoutedEventArgs e) => PdfReader.SetZoomFactor(1.0);
+
+    private void HubPrevPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsReflowableReaderActive) ReflowableReader.PreviousChapter();
+        else PdfReader.PreviousPage();
+    }
+
+    private void HubNextPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsReflowableReaderActive) ReflowableReader.NextChapter();
+        else PdfReader.NextPage();
+    }
+
+    private void HubPdfZoomOutButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsReflowableReaderActive) ReflowableReader.AdjustZoom(-10);
+        else PdfReader.AdjustZoom(-0.15);
+    }
+
+    private void HubPdfZoomInButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsReflowableReaderActive) ReflowableReader.AdjustZoom(10);
+        else PdfReader.AdjustZoom(0.15);
+    }
+
+    private void HubPdfZoomResetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsReflowableReaderActive) ReflowableReader.SetZoomPercent(100);
+        else PdfReader.SetZoomFactor(1.0);
+    }
 
     private void HubPageNumberInput_KeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -1735,7 +3129,11 @@ public sealed partial class MainWindow : Window
 
     private void HubPageNumberInput_LostFocus(object sender, RoutedEventArgs e)
     {
-        if (PdfReader.HasDocument)
+        if (IsReflowableReaderActive)
+        {
+            HubPageNumberInput.Text = (ReflowableReader.CurrentChapterIndex + 1).ToString();
+        }
+        else if (PdfReader.HasDocument)
         {
             HubPageNumberInput.Text = (PdfReader.CurrentPageIndex + 1).ToString();
         }
@@ -1743,6 +3141,19 @@ public sealed partial class MainWindow : Window
 
     private void CommitHubPageJump()
     {
+        if (IsReflowableReaderActive)
+        {
+            if (int.TryParse(HubPageNumberInput.Text.Trim(), out int oneBasedChap) && ReflowableReader.ChapterCount > 0)
+            {
+                ReflowableReader.NavigateToChapter(Math.Clamp(oneBasedChap - 1, 0, ReflowableReader.ChapterCount - 1));
+            }
+            else
+            {
+                HubPageNumberInput.Text = (ReflowableReader.CurrentChapterIndex + 1).ToString();
+            }
+            return;
+        }
+
         if (int.TryParse(HubPageNumberInput.Text.Trim(), out int oneBased) && PdfReader.HasDocument)
         {
             PdfReader.ScrollToPage(Math.Clamp(oneBased - 1, 0, PdfReader.PageCount - 1));
@@ -1753,25 +3164,40 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // Dictionary Hub Actions
-    private void HubDictSearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    // Dictionary Top Search Bar Actions
+    private void FocusDictSearchBox()
+    {
+        FloatingHubFlyout.Hide();
+        EnsureToolPaneVisible(0);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            DictSearchBox.Focus(FocusState.Programmatic);
+            DictSearchBox.SelectAll();
+        });
+    }
+
+    private void DictSearchBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        DictSearchBox.SelectAll();
+    }
+
+    private void DictSearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.Enter)
         {
-            _ = LookupFromHubAsync();
             e.Handled = true;
+            _ = LookupFromDictSearchBarAsync();
         }
     }
 
-    private void HubDictSearchButton_Click(object sender, RoutedEventArgs e) => _ = LookupFromHubAsync();
+    private void DictSearchButton_Click(object sender, RoutedEventArgs e) => _ = LookupFromDictSearchBarAsync();
 
-    private async Task LookupFromHubAsync()
+    private async Task LookupFromDictSearchBarAsync()
     {
-        string text = HubDictSearchBox.Text;
+        string text = DictSearchBox.Text;
         if (string.IsNullOrWhiteSpace(text)) return;
         EnsureToolPaneVisible(0);
-        FloatingHubFlyout.Hide();
-        await DictPane.LookupWordAsync(text, source: LookupSource.Manual);
+        await DictPane.LookupWordAsync(text, source: LookupSource.Manual, sourceLabel: "手动搜索");
     }
 
     private void DictHeaderHistoryButton_Click(object sender, RoutedEventArgs e)
@@ -2016,8 +3442,11 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        CaptureActiveTabPosition();
+        PersistTabsToSettings(immediate: true);
         _lookupHistoryStore.Changed -= LookupHistoryStore_Changed;
         CloseLookupHistoryWindow();
+        ReflowableReader.CloseCurrentDocument();
         PdfReader.DisposeDocument();
     }
 

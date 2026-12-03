@@ -1,9 +1,11 @@
 using System.Text.Json;
+using EreadWindows.Core.Ai;
 using EreadWindows.Core.Dict;
 using EreadWindows.Core.Models;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
+using Windows.Foundation;
 
 namespace EreadWindows.Services;
 
@@ -32,12 +34,16 @@ public sealed class GeminiWebViewController
     private bool _inputExpanded;
     private int _zoomPercent = 100;
     private bool _isDarkMode;
+    private bool _clearComposerOnNextLoad = true;
     private PdfActionShortcutSettings _pdfShortcuts = new();
 
     public event Action<GeminiWebStatus>? StatusChanged;
     public event Action<string>? InitializationFailed;
-    public event Action<string>? DictLookupRequested;
-    public event Action<PdfSelectionAction>? PdfActionShortcutTriggered;
+    public event Action<string, string?>? DictLookupRequested;
+    public event Action<string, string, bool, Rect, bool>? SelectionUpdated;
+    public event Action<Rect>? SelectionRectUpdated;
+    public event Action? SelectionCleared;
+    public event Action<PdfSelectionAction>? LocalSelectionShortcutTriggered;
 
     public AiProviderKind Provider => _provider.Kind;
     public AiProviderDescriptor ProviderInfo => _provider;
@@ -121,7 +127,9 @@ public sealed class GeminiWebViewController
         if (changed || !AiProviderCatalog.IsAppUrl(_provider.Kind, currentUrl))
         {
             _isPageLoaded = false;
+            _clearComposerOnNextLoad = true;
             StatusChanged?.Invoke(GeminiWebStatus.Loading);
+            _ = ClearComposerDraftJsAsync(clearEditorDom: false);
             _webView.CoreWebView2.Navigate(_provider.HomeUrl);
         }
     }
@@ -172,11 +180,20 @@ public sealed class GeminiWebViewController
         _ = ApplySelectionAndShortcutHelperJsAsync();
     }
 
+    public void ClearWebSelection()
+    {
+        if (_webView?.CoreWebView2 is not null)
+        {
+            _ = _webView.CoreWebView2.ExecuteScriptAsync("window.__ereadClearSelection && window.__ereadClearSelection();");
+        }
+    }
+
     public void SendPrompt(string prompt)
     {
         if (string.IsNullOrWhiteSpace(prompt)) return;
 
         _lastSentPrompt = prompt;
+        _clearComposerOnNextLoad = false;
 
         if (!_isInitialized || _webView?.CoreWebView2 is null)
         {
@@ -225,15 +242,24 @@ public sealed class GeminiWebViewController
 
     public void OpenNewChat()
     {
+        _pendingPrompt = null;
+        _clearComposerOnNextLoad = true;
         if (_webView?.CoreWebView2 is not null)
         {
+            _ = ClearComposerDraftJsAsync(clearEditorDom: true);
             _webView.CoreWebView2.Navigate(_provider.NewChatUrl);
         }
     }
 
     public void Reload()
     {
-        _webView?.CoreWebView2?.Reload();
+        _pendingPrompt = null;
+        _clearComposerOnNextLoad = true;
+        if (_webView?.CoreWebView2 is not null)
+        {
+            _ = ClearComposerDraftJsAsync(clearEditorDom: true);
+            _webView.CoreWebView2.Reload();
+        }
     }
 
     public bool GoBackIfPossible()
@@ -249,6 +275,7 @@ public sealed class GeminiWebViewController
     private void Core_NavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
         _isPageLoaded = false;
+        _dispatcher.TryEnqueue(() => SelectionCleared?.Invoke());
         StatusChanged?.Invoke(GeminiWebStatus.Loading);
     }
 
@@ -256,9 +283,16 @@ public sealed class GeminiWebViewController
     {
         await ApplyZoomJsAsync();
         await ApplySelectionAndShortcutHelperJsAsync();
-        if (_provider.SupportsCompactMode && AiProviderCatalog.IsAppUrl(_provider.Kind, sender.Source))
+        if (AiProviderCatalog.IsAppUrl(_provider.Kind, sender.Source))
         {
-            await ApplyCompactModeJsAsync(focusEditor: false);
+            if (_clearComposerOnNextLoad && _pendingPrompt is null)
+            {
+                await ClearComposerDraftJsAsync(clearEditorDom: false);
+            }
+            if (_provider.SupportsCompactMode)
+            {
+                await ApplyCompactModeJsAsync(focusEditor: false);
+            }
         }
     }
 
@@ -267,6 +301,8 @@ public sealed class GeminiWebViewController
         _isPageLoaded = true;
         string url = sender.Source ?? string.Empty;
         var activeProvider = _provider;
+        bool shouldClearDraft = _clearComposerOnNextLoad && _pendingPrompt is null;
+        _clearComposerOnNextLoad = false;
 
         if (AiProviderCatalog.IsAuthUrl(activeProvider.Kind, url))
         {
@@ -282,6 +318,10 @@ public sealed class GeminiWebViewController
 
         if (AiProviderCatalog.IsAppUrl(activeProvider.Kind, url))
         {
+            if (shouldClearDraft)
+            {
+                await ClearComposerDraftJsAsync(clearEditorDom: true);
+            }
             if (activeProvider.SupportsCompactMode)
             {
                 await ApplyCompactModeJsAsync(focusEditor: false);
@@ -296,17 +336,26 @@ public sealed class GeminiWebViewController
                     if (_provider.Kind != activeProvider.Kind) return;
                     _ = ApplyZoomJsAsync();
                     _ = ApplySelectionAndShortcutHelperJsAsync();
+                    if (shouldClearDraft && _pendingPrompt is null)
+                    {
+                        _ = ClearComposerDraftJsAsync(clearEditorDom: true, respectUserTyping: true);
+                    }
                     if (activeProvider.SupportsCompactMode)
                     {
                         _ = ApplyCompactModeJsAsync(focusEditor: false);
                     }
                 });
-                if (activeProvider.SupportsCompactMode)
+                if (activeProvider.SupportsCompactMode || shouldClearDraft)
                 {
                     await Task.Delay(1100);
                     _dispatcher.TryEnqueue(() =>
                     {
-                        if (_provider.Kind == activeProvider.Kind)
+                        if (_provider.Kind != activeProvider.Kind) return;
+                        if (shouldClearDraft && _pendingPrompt is null)
+                        {
+                            _ = ClearComposerDraftJsAsync(clearEditorDom: true, respectUserTyping: true);
+                        }
+                        if (activeProvider.SupportsCompactMode)
                         {
                             _ = ApplyCompactModeJsAsync(focusEditor: false);
                         }
@@ -357,7 +406,7 @@ public sealed class GeminiWebViewController
             CoreWebView2ContextMenuItemKind.Command);
         lookupItem.CustomItemSelected += (_, _) =>
         {
-            _dispatcher.TryEnqueue(() => DictLookupRequested?.Invoke(cleaned));
+            _dispatcher.TryEnqueue(() => DictLookupRequested?.Invoke(cleaned, null));
         };
 
         args.MenuItems.Insert(0, lookupItem);
@@ -381,20 +430,48 @@ public sealed class GeminiWebViewController
             if (msgType == "lookup" && root.TryGetProperty("word", out var wordProp))
             {
                 string cleaned = HtmlResourceRewriter.CleanSelectedLookupText(wordProp.GetString() ?? string.Empty);
+                string? context = root.TryGetProperty("context", out var cProp) ? cProp.GetString() : null;
                 if (!string.IsNullOrWhiteSpace(cleaned))
                 {
-                    _dispatcher.TryEnqueue(() => DictLookupRequested?.Invoke(cleaned));
+                    _dispatcher.TryEnqueue(() => DictLookupRequested?.Invoke(cleaned, context));
                 }
                 return;
             }
 
-            if (msgType == "pdfActionShortcut" &&
+            if (msgType == "selection" || msgType == "rightClick")
+            {
+                string text = root.TryGetProperty("text", out var txtProp) ? txtProp.GetString() ?? string.Empty : string.Empty;
+                string context = root.TryGetProperty("context", out var ctxProp) ? ctxProp.GetString() ?? string.Empty : string.Empty;
+                bool isWord = root.TryGetProperty("isWord", out var wProp) && wProp.GetBoolean();
+                Rect rect = ReadRect(root);
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    bool forceShow = msgType == "rightClick";
+                    _dispatcher.TryEnqueue(() => SelectionUpdated?.Invoke(text.Trim(), context.Trim(), isWord, rect, forceShow));
+                }
+                return;
+            }
+
+            if (msgType == "selectionRect")
+            {
+                Rect rect = ReadRect(root);
+                _dispatcher.TryEnqueue(() => SelectionRectUpdated?.Invoke(rect));
+                return;
+            }
+
+            if (msgType == "clearSelection")
+            {
+                _dispatcher.TryEnqueue(() => SelectionCleared?.Invoke());
+                return;
+            }
+
+            if (msgType == "localSelectionShortcut" &&
                 root.TryGetProperty("action", out var actionProp) &&
                 actionProp.TryGetInt32(out int actionId) &&
                 Enum.IsDefined(typeof(PdfSelectionAction), actionId))
             {
                 var action = (PdfSelectionAction)actionId;
-                _dispatcher.TryEnqueue(() => PdfActionShortcutTriggered?.Invoke(action));
+                _dispatcher.TryEnqueue(() => LocalSelectionShortcutTriggered?.Invoke(action));
                 return;
             }
 
@@ -427,13 +504,26 @@ public sealed class GeminiWebViewController
         }
     }
 
+    private static Rect ReadRect(JsonElement root)
+    {
+        if (root.TryGetProperty("rect", out var rProp) && rProp.ValueKind == JsonValueKind.Object)
+        {
+            double left = rProp.TryGetProperty("left", out var l) ? l.GetDouble() : 80;
+            double top = rProp.TryGetProperty("top", out var t) ? t.GetDouble() : 80;
+            double right = rProp.TryGetProperty("right", out var r) ? r.GetDouble() : left + 60;
+            double bottom = rProp.TryGetProperty("bottom", out var b) ? b.GetDouble() : top + 24;
+            return new Rect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+        }
+        return new Rect(80, 80, 60, 24);
+    }
+
     private string BuildShortcutsJson()
     {
         var items = new List<object>();
         foreach (var action in PdfActionShortcutSettings.OrderedActions)
         {
             var b = _pdfShortcuts.GetBinding(action);
-            if (!b.IsBound || b.IsMouseSideButton) continue;
+            if (!b.IsBound) continue;
             items.Add(new
             {
                 vk = b.VirtualKeyCode,
@@ -450,88 +540,47 @@ public sealed class GeminiWebViewController
     {
         if (_webView?.CoreWebView2 is null) return;
 
-        string darkFlag = _isDarkMode ? "true" : "false";
         string shortcutsJson = BuildShortcutsJson();
 
         string script = $$"""
             (function() {
               window.__ereadPdfShortcuts = {{shortcutsJson}};
-              var root = document.documentElement;
-              if (root) {
-                root.classList.toggle('eread-gemini-dark', {{darkFlag}});
-              }
 
-              var styleId = 'eread-gemini-sel-popup-style';
-              if (!document.getElementById(styleId)) {
-                var styleEl = document.createElement('style');
-                styleEl.id = styleId;
-                styleEl.textContent =
-                  '#eread-gemini-sel-popup {' +
-                  '  position: fixed;' +
-                  '  z-index: 2147483647;' +
-                  '  display: none;' +
-                  '  align-items: center;' +
-                  '  gap: 4px;' +
-                  '  background: #FFFFFF;' +
-                  '  border: 1px solid #D97706;' +
-                  '  border-radius: 8px;' +
-                  '  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);' +
-                  '  padding: 3px 9px;' +
-                  '  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;' +
-                  '  font-size: 12px;' +
-                  '  font-weight: 600;' +
-                  '  line-height: 1.4;' +
-                  '  color: #D97706;' +
-                  '  cursor: pointer;' +
-                  '  user-select: none;' +
-                  '  white-space: nowrap;' +
-                  '}' +
-                  '#eread-gemini-sel-popup:hover {' +
-                  '  background: #FFFBEB;' +
-                  '}' +
-                  'html.eread-gemini-dark #eread-gemini-sel-popup {' +
-                  '  background: #1E293B !important;' +
-                  '  border-color: #F59E0B !important;' +
-                  '  color: #FBBF24 !important;' +
-                  '  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;' +
-                  '}' +
-                  'html.eread-gemini-dark #eread-gemini-sel-popup:hover {' +
-                  '  background: #334155 !important;' +
-                  '}';
-                (document.head || document.documentElement).appendChild(styleEl);
-              }
-
-              if (!document.body) return;
-
-              var popup = document.getElementById('eread-gemini-sel-popup');
-              if (!popup) {
-                popup = document.createElement('div');
-                popup.id = 'eread-gemini-sel-popup';
-                popup.textContent = '查词';
-                document.body.appendChild(popup);
-              }
+              // Remove any legacy DOM lookup pill if present
+              var oldPill = document.getElementById('eread-gemini-sel-popup');
+              if (oldPill) oldPill.remove();
 
               if (window.__ereadGeminiHelperInstalled) return;
               window.__ereadGeminiHelperInstalled = true;
+              window.__ereadUserTypedInComposer = false;
 
-              var selectedWord = '';
-
-              function getPopup() {
-                var el = document.getElementById('eread-gemini-sel-popup');
-                if (!el && document.body) {
-                  el = document.createElement('div');
-                  el.id = 'eread-gemini-sel-popup';
-                  el.textContent = '查词';
-                  document.body.appendChild(el);
+              function markUserComposerActivity(e) {
+                if (e && e.isTrusted && isEditableNode(e.target)) {
+                  window.__ereadUserTypedInComposer = true;
                 }
-                return el;
+              }
+              document.addEventListener('beforeinput', markUserComposerActivity, true);
+              document.addEventListener('paste', markUserComposerActivity, true);
+              document.addEventListener('keydown', function(e) {
+                if (e && e.isTrusted && !e.ctrlKey && !e.altKey && !e.metaKey && e.key && e.key.length === 1 && isEditableNode(e.target)) {
+                  window.__ereadUserTypedInComposer = true;
+                }
+              }, true);
+
+              function post(obj) {
+                try {
+                  if (window.chrome && window.chrome.webview) {
+                    window.chrome.webview.postMessage(obj);
+                  }
+                } catch (e) {}
               }
 
-              function hidePopup() {
-                var p = getPopup();
-                if (p) p.style.display = 'none';
-                selectedWord = '';
-              }
+              window.__ereadClearSelection = function() {
+                try {
+                  var sel = window.getSelection();
+                  if (sel) sel.removeAllRanges();
+                } catch (e) {}
+              };
 
               function isEditableNode(node) {
                 var el = node && node.nodeType === 1 ? node : (node && node.parentElement ? node.parentElement : null);
@@ -544,109 +593,153 @@ public sealed class GeminiWebViewController
                 return false;
               }
 
-              function getCleanSelection() {
+              function getBlockAncestor(node) {
+                var el = node && node.nodeType === 3 ? node.parentElement : node;
+                while (el && el !== document.body) {
+                  var tag = (el.tagName || '').toUpperCase();
+                  if (tag === 'P' || tag === 'LI' || tag === 'BLOCKQUOTE' || tag === 'DIV' || tag === 'TD' || tag === 'PRE') {
+                    var txt = (el.innerText || el.textContent || '').trim();
+                    if (txt.length >= 20) return el;
+                  }
+                  el = el.parentElement;
+                }
+                return document.body;
+              }
+
+              function extractContext(range, selectedText) {
+                try {
+                  var block = getBlockAncestor(range.startContainer);
+                  var full = (block.innerText || block.textContent || '').replace(/\s+/g, ' ').trim();
+                  if (!full) return '';
+                  if (full.length <= 560) return full;
+                  var cleanSel = (selectedText || '').replace(/\s+/g, ' ').trim();
+                  var idx = cleanSel ? full.toLowerCase().indexOf(cleanSel.toLowerCase()) : -1;
+                  if (idx < 0) return full.slice(0, 520);
+                  var lo = Math.max(0, idx - 240);
+                  var hi = Math.min(full.length, idx + cleanSel.length + 240);
+                  while (lo > 0 && !/\s/.test(full[lo])) lo++;
+                  while (hi < full.length && !/\s/.test(full[hi - 1])) hi--;
+                  return full.slice(lo, hi).trim();
+                } catch (e) {
+                  return '';
+                }
+              }
+
+              function getRangeRect(range) {
+                try {
+                  var r = range.getBoundingClientRect();
+                  if (r && (r.width > 0 || r.height > 0)) {
+                    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+                  }
+                  var rects = range.getClientRects();
+                  if (rects && rects.length > 0) {
+                    var f = rects[0];
+                    return { left: f.left, top: f.top, right: f.right, bottom: f.bottom };
+                  }
+                } catch (e) {}
+                return { left: 80, top: 80, right: 160, bottom: 105 };
+              }
+
+              function readCleanSelection() {
                 var sel = window.getSelection ? window.getSelection() : null;
                 if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
                 if (isEditableNode(sel.anchorNode) || isEditableNode(sel.focusNode)) return null;
                 var text = (sel.toString() || '').trim();
-                if (!text || text.length > 80) return null;
-                return { sel: sel, text: text };
+                if (!text) return null;
+                var range = sel.getRangeAt(0);
+                var isWord = /^[A-Za-z][A-Za-z'\u2019-]*$/.test(text) && text.length <= 42;
+                return {
+                  text: text,
+                  context: extractContext(range, text),
+                  isWord: isWord,
+                  rect: getRangeRect(range)
+                };
               }
 
               document.addEventListener('mouseup', function(e) {
-                var p = getPopup();
-                if (!p) return;
-                if (e.target === p || p.contains(e.target)) return;
+                if (e.button !== 0) return;
+                if (isEditableNode(e.target)) return;
                 setTimeout(function() {
-                  var info = getCleanSelection();
-                  if (!info) { hidePopup(); return; }
-                  var range = info.sel.getRangeAt(0);
-                  var rect = range.getBoundingClientRect();
-                  if (rect.width <= 0 && rect.height <= 0) { hidePopup(); return; }
-                  selectedWord = info.text;
-
-                  var zoomVal = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
-                  if (!isFinite(zoomVal) || zoomVal <= 0) zoomVal = 1;
-                  var vw = window.innerWidth / zoomVal;
-                  var leftPos = (rect.left + rect.width / 2) / zoomVal - 26;
-                  p.style.left = Math.max(6, Math.min(vw - 66, leftPos)) + 'px';
-                  var topAbove = (rect.top / zoomVal) - 34;
-                  var topBelow = (rect.bottom / zoomVal) + 8;
-                  p.style.top = (topAbove >= 6 ? topAbove : topBelow) + 'px';
-                  p.style.display = 'flex';
+                  var info = readCleanSelection();
+                  if (!info) {
+                    post({ type: 'clearSelection' });
+                    return;
+                  }
+                  post({
+                    type: 'selection',
+                    text: info.text,
+                    context: info.context,
+                    isWord: info.isWord,
+                    rect: info.rect
+                  });
                 }, 15);
               });
 
-              document.addEventListener('mousedown', function(e) {
-                var p = getPopup();
-                if (p && (e.target === p || p.contains(e.target))) {
+              document.addEventListener('contextmenu', function(e) {
+                if (isEditableNode(e.target)) return;
+                var info = readCleanSelection();
+                if (info) {
                   e.preventDefault();
-                  e.stopPropagation();
-                  return;
+                  post({
+                    type: 'rightClick',
+                    text: info.text,
+                    context: info.context,
+                    isWord: info.isWord,
+                    rect: info.rect
+                  });
                 }
-                hidePopup();
               }, true);
 
               document.addEventListener('scroll', function() {
-                hidePopup();
+                var sel = window.getSelection ? window.getSelection() : null;
+                if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+                if (isEditableNode(sel.anchorNode) || isEditableNode(sel.focusNode)) return;
+                post({ type: 'selectionRect', rect: getRangeRect(sel.getRangeAt(0)) });
               }, true);
 
-              document.addEventListener('click', function(e) {
-                var p = getPopup();
-                if (!p || (e.target !== p && !p.contains(e.target))) return;
-                e.preventDefault();
-                e.stopPropagation();
-                var w = selectedWord;
-                hidePopup();
-                if (w && window.chrome && window.chrome.webview) {
-                  window.chrome.webview.postMessage({ type: 'lookup', word: w });
+              function dispatchIfSelected(vk, ctrl, alt, shift) {
+                var list = window.__ereadPdfShortcuts;
+                if (!list || !list.length) return false;
+                var info = readCleanSelection();
+                if (!info) return false;
+                for (var i = 0; i < list.length; i++) {
+                  var item = list[i];
+                  if (item.vk === vk &&
+                      !!item.ctrl === !!ctrl &&
+                      !!item.alt === !!alt &&
+                      !!item.shift === !!shift) {
+                    post({ type: 'localSelectionShortcut', action: item.action });
+                    return true;
+                  }
                 }
-              }, true);
+                return false;
+              }
 
               document.addEventListener('keydown', function(e) {
                 if (e.key === 'Escape') {
-                  hidePopup();
+                  if (!isEditableNode(e.target) && !isEditableNode(document.activeElement)) {
+                    window.__ereadClearSelection();
+                    post({ type: 'clearSelection' });
+                  }
                   return;
                 }
                 if (e.repeat) return;
                 if (isEditableNode(e.target) || isEditableNode(document.activeElement)) return;
 
-                var list = window.__ereadPdfShortcuts;
-                if (!list || !list.length) return;
                 var vk = e.keyCode || e.which || 0;
                 if (!vk) return;
+                if (dispatchIfSelected(vk, e.ctrlKey, e.altKey, e.shiftKey)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }, true);
 
-                for (var i = 0; i < list.length; i++) {
-                  var item = list[i];
-                  if (item.vk === vk &&
-                      !!item.ctrl === !!e.ctrlKey &&
-                      !!item.alt === !!e.altKey &&
-                      !!item.shift === !!e.shiftKey) {
-                    var sel = window.getSelection ? window.getSelection() : null;
-                    var selText = sel ? (sel.toString() || '').trim() : '';
-
-                    // If user is copying selected text inside Gemini, let native copy happen
-                    if (item.action === 5 && selText.length > 0) {
-                      return;
-                    }
-                    // If user has a word selected inside Gemini and triggers DictLookup, look it up directly
-                    if (item.action === 0 && selText.length > 0 && selText.length <= 80) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      hidePopup();
-                      if (window.chrome && window.chrome.webview) {
-                        window.chrome.webview.postMessage({ type: 'lookup', word: selText });
-                      }
-                      return;
-                    }
-
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (window.chrome && window.chrome.webview) {
-                      window.chrome.webview.postMessage({ type: 'pdfActionShortcut', action: item.action });
-                    }
-                    return;
-                  }
+              document.addEventListener('mousedown', function(e) {
+                if (e.button !== 3 && e.button !== 4) return;
+                var vk = e.button === 3 ? 5 : 6;
+                if (dispatchIfSelected(vk, e.ctrlKey, e.altKey, e.shiftKey)) {
+                  e.preventDefault();
+                  e.stopPropagation();
                 }
               }, true);
             })();
@@ -1101,36 +1194,140 @@ public sealed class GeminiWebViewController
                 editor.focus();
               }
 
-              if (editor.tagName === 'TEXTAREA' || editor.tagName === 'INPUT') {
-                setNativeInputValue(editor, promptText);
-              } else {
-                var inserted = false;
+              function stripWs(s) {
+                return (s || '').replace(/\s+/g, '');
+              }
+
+              function isPromptFullyInserted(ed, expected) {
+                var exp = stripWs(expected);
+                if (!exp) return true;
+                var act = stripWs(getEditorText(ed));
+                if (act.length < Math.floor(exp.length * 0.90)) return false;
+                if (exp.length >= 12) {
+                  var head = exp.slice(0, 10);
+                  var tail = exp.slice(-10);
+                  if (act.indexOf(head) === -1 || act.indexOf(tail) === -1) return false;
+                }
+                return true;
+              }
+
+              function clearContentEditable(ed) {
                 try {
                   var selection = window.getSelection();
                   var range = document.createRange();
-                  range.selectNodeContents(editor);
+                  range.selectNodeContents(ed);
                   selection.removeAllRanges();
                   selection.addRange(range);
-                  inserted = document.execCommand('insertText', false, promptText);
-                } catch (e) {
-                  inserted = false;
-                }
-                if (!inserted || getEditorText(editor).length === 0) {
-                  editor.innerHTML = '';
-                  var lines = promptText.split('\n');
-                  for (var li = 0; li < lines.length; li++) {
-                    var p = document.createElement('p');
-                    p.textContent = lines[li];
-                    editor.appendChild(p);
-                  }
-                  editor.dispatchEvent(new InputEvent('input', {
-                    bubbles: true,
-                    cancelable: true,
-                    inputType: 'insertText',
-                    data: promptText
-                  }));
+                  try { document.execCommand('delete', false); } catch (delErr) {}
+                } catch (e) {}
+                if (getEditorText(ed).length > 0) {
+                  ed.innerHTML = '';
                 }
               }
+
+              function insertViaPasteEvent(ed, text) {
+                try {
+                  clearContentEditable(ed);
+                  var dt = new DataTransfer();
+                  dt.setData('text/plain', text);
+                  var pasteEvt = new ClipboardEvent('paste', {
+                    bubbles: true,
+                    cancelable: true,
+                    clipboardData: dt
+                  });
+                  ed.dispatchEvent(pasteEvt);
+                } catch (e) {}
+              }
+
+              function insertViaParagraphNodes(ed, text) {
+                ed.innerHTML = '';
+                var normalized = (text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                var lines = normalized.split('\n');
+                for (var li = 0; li < lines.length; li++) {
+                  var p = document.createElement('p');
+                  if (lines[li].length > 0) {
+                    p.textContent = lines[li];
+                  } else {
+                    p.appendChild(document.createElement('br'));
+                  }
+                  ed.appendChild(p);
+                }
+                try {
+                  ed.dispatchEvent(new InputEvent('input', {
+                    bubbles: true,
+                    cancelable: true,
+                    inputType: 'insertFromPaste',
+                    data: text
+                  }));
+                } catch (e) {
+                  ed.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+              }
+
+              function insertLineByLineViaExecCommand(ed, text) {
+                try {
+                  clearContentEditable(ed);
+                  var normalized = (text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                  var lines = normalized.split('\n');
+                  for (var li = 0; li < lines.length; li++) {
+                    if (li > 0) {
+                      var brOk = false;
+                      try { brOk = !!document.execCommand('insertLineBreak', false); } catch (e) { brOk = false; }
+                      if (!brOk) {
+                        document.execCommand('insertText', false, ' ');
+                      }
+                    }
+                    if (lines[li].length > 0) {
+                      document.execCommand('insertText', false, lines[li]);
+                    }
+                  }
+                  return true;
+                } catch (e) {
+                  return false;
+                }
+              }
+
+              function wakeEditorInputAtEnd(ed) {
+                try {
+                  ed.classList.remove('ql-blank');
+                  ed.focus({ preventScroll: true });
+                  var sel = window.getSelection();
+                  var range = document.createRange();
+                  range.selectNodeContents(ed);
+                  range.collapse(false);
+                  sel.removeAllRanges();
+                  sel.addRange(range);
+                  document.execCommand('insertText', false, ' ');
+                } catch (e) {}
+              }
+
+              if (editor.tagName === 'TEXTAREA' || editor.tagName === 'INPUT') {
+                setNativeInputValue(editor, promptText);
+              } else if (providerKey === 'gemini') {
+                // Gemini uses Quill + Angular: never pass raw '\n' into execCommand('insertText')
+                // (Chromium treats '\n' as paragraph/Enter and can truncate or early-submit Line 1).
+                // Insert line-by-line with Shift+Enter (insertLineBreak) so Quill keeps every line
+                // AND Angular immediately activates the Send button.
+                insertLineByLineViaExecCommand(editor, promptText);
+
+                if (!isPromptFullyInserted(editor, promptText)) {
+                  insertViaParagraphNodes(editor, promptText);
+                  wakeEditorInputAtEnd(editor);
+                }
+              } else {
+                // ChatGPT uses ProseMirror: native ClipboardEvent('paste') parses multiline
+                // text/plain cleanly without truncating at '\n'.
+                insertViaPasteEvent(editor, promptText);
+
+                if (!isPromptFullyInserted(editor, promptText)) {
+                  insertViaParagraphNodes(editor, promptText);
+                }
+
+                if (!isPromptFullyInserted(editor, promptText)) {
+                  insertLineByLineViaExecCommand(editor, promptText);
+                }
+              }
+              window.__ereadUserTypedInComposer = true;
 
               var attempts = 0;
               var maxAttempts = 16;
@@ -1144,7 +1341,15 @@ public sealed class GeminiWebViewController
                   }
                   setTimeout(function() {
                     scrollChatToBottom();
-                  }, 250);
+                    if (window.__ereadPurgeSafeDraftStorage) {
+                      window.__ereadPurgeSafeDraftStorage();
+                    }
+                  }, 350);
+                  setTimeout(function() {
+                    if (window.__ereadPurgeSafeDraftStorage) {
+                      window.__ereadPurgeSafeDraftStorage();
+                    }
+                  }, 1200);
                   notify('sent', '');
                   return;
                 }
@@ -1182,6 +1387,127 @@ public sealed class GeminiWebViewController
         catch (Exception ex)
         {
             StatusChanged?.Invoke(GeminiWebStatus.NeedsAction($"注入脚本失败：{ex.Message}"));
+        }
+    }
+
+    private async Task ClearComposerDraftJsAsync(bool clearEditorDom, bool respectUserTyping = false)
+    {
+        if (_webView?.CoreWebView2 is null) return;
+
+        string allowPatternJs = JsonSerializer.Serialize(AiComposerDraftHelper.DraftKeyAllowPattern);
+        string denyPatternJs = JsonSerializer.Serialize(AiComposerDraftHelper.SensitiveKeyDenyPattern);
+        string clearDomFlag = clearEditorDom ? "true" : "false";
+        string respectTypingFlag = respectUserTyping ? "true" : "false";
+        string providerKey = _provider.Kind switch
+        {
+            AiProviderKind.ChatGpt => "chatgpt",
+            AiProviderKind.DeepSeek => "deepseek",
+            _ => "gemini"
+        };
+
+        string script = $$"""
+            (function() {
+              var allowRe = new RegExp({{allowPatternJs}}, 'i');
+              var denyRe = new RegExp({{denyPatternJs}}, 'i');
+
+              function purgeStorage(storage) {
+                if (!storage) return;
+                try {
+                  var keys = [];
+                  for (var i = 0; i < storage.length; i++) {
+                    var k = storage.key(i);
+                    if (k && allowRe.test(k) && !denyRe.test(k)) {
+                      keys.push(k);
+                    }
+                  }
+                  for (var j = 0; j < keys.length; j++) {
+                    storage.removeItem(keys[j]);
+                  }
+                } catch (e) {}
+              }
+
+              window.__ereadPurgeSafeDraftStorage = function() {
+                purgeStorage(window.localStorage);
+                purgeStorage(window.sessionStorage);
+              };
+
+              if ({{respectTypingFlag}} && window.__ereadUserTypedInComposer) {
+                return;
+              }
+
+              window.__ereadPurgeSafeDraftStorage();
+
+              if (!{{clearDomFlag}}) return;
+
+              var providerKey = '{{providerKey}}';
+              var selectors = providerKey === 'chatgpt'
+                ? ['#prompt-textarea[contenteditable="true"]', '.ProseMirror#prompt-textarea', 'textarea#prompt-textarea', 'div[contenteditable="true"][role="textbox"]']
+                : providerKey === 'deepseek'
+                  ? ['textarea#chat-input', 'textarea[placeholder*="DeepSeek"]', 'textarea[placeholder*="消息"]', 'textarea[placeholder*="Message"]', 'textarea']
+                  : ['.ql-editor[contenteditable="true"]', 'rich-textarea .ql-editor', 'div[contenteditable="true"][role="textbox"]'];
+
+              var editor = null;
+              for (var s = 0; s < selectors.length && !editor; s++) {
+                var nodes = document.querySelectorAll(selectors[s]);
+                for (var n = 0; n < nodes.length; n++) {
+                  var r = nodes[n].getBoundingClientRect();
+                  if (r.width > 20 && r.height > 10) {
+                    editor = nodes[n];
+                    break;
+                  }
+                }
+              }
+              if (!editor) return;
+
+              var currentText = (editor.tagName === 'TEXTAREA' || editor.tagName === 'INPUT')
+                ? (editor.value || '').trim()
+                : (editor.innerText || editor.textContent || '').trim();
+              if (!currentText) return;
+
+              if (editor.tagName === 'TEXTAREA' || editor.tagName === 'INPUT') {
+                var proto = editor.tagName === 'TEXTAREA'
+                  ? window.HTMLTextAreaElement && window.HTMLTextAreaElement.prototype
+                  : window.HTMLInputElement && window.HTMLInputElement.prototype;
+                var desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+                if (desc && desc.set) desc.set.call(editor, '');
+                else editor.value = '';
+                editor.dispatchEvent(new Event('input', { bubbles: true }));
+                editor.dispatchEvent(new Event('change', { bubbles: true }));
+              } else {
+                try {
+                  editor.focus({ preventScroll: true });
+                  var sel = window.getSelection();
+                  var range = document.createRange();
+                  range.selectNodeContents(editor);
+                  sel.removeAllRanges();
+                  sel.addRange(range);
+                  document.execCommand('delete', false);
+                  sel.removeAllRanges();
+                } catch (e) {}
+
+                var remaining = (editor.innerText || editor.textContent || '').trim();
+                if (remaining) {
+                  editor.innerHTML = '<p><br></p>';
+                  editor.dispatchEvent(new InputEvent('input', {
+                    bubbles: true,
+                    cancelable: true,
+                    inputType: 'deleteContentBackward',
+                    data: null
+                  }));
+                }
+                try { editor.blur(); } catch (e) {}
+              }
+
+              window.__ereadPurgeSafeDraftStorage();
+            })();
+            """;
+
+        try
+        {
+            await _webView.CoreWebView2.ExecuteScriptAsync(script);
+        }
+        catch
+        {
         }
     }
 }

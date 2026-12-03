@@ -8,15 +8,19 @@ namespace EreadWindows.Core.Dict;
 /// <summary>
 /// Thread-safe persistent store for word lookup history and frequency statistics.
 /// - Aggregates globally by canonical dictionary headword (case-insensitive).
-/// - Keeps only 4 persisted fields: word, count, pages (1-based PDF pages only), firstLookedUpAt.
+/// - Keeps word, count, pages (1-based PDF pages only), firstLookedUpAt, plus first-lookup source &amp; paragraph context.
 /// - Applies in-memory 60-second anti-duplicate debouncing for repeat clicks at the same location.
 /// </summary>
 public sealed class LookupHistoryStore : IDisposable
 {
+    private const int MaxContextLength = 1200;
+    private const int MaxSourceLength = 120;
+
     private readonly record struct RecentLookupEvent(
         DateTimeOffset Timestamp,
         LookupSource Source,
-        int? PdfPageNumber);
+        int? PdfPageNumber,
+        string? SourceLabel);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -117,6 +121,8 @@ public sealed class LookupHistoryStore : IDisposable
                         ? _clock()
                         : raw.FirstLookedUpAt;
                     var normalizedPages = NormalizePages(raw.Pages);
+                    string? normalizedSource = NormalizeSource(raw.Source);
+                    string? normalizedContext = NormalizeContext(raw.Context);
 
                     if (_entries.TryGetValue(word, out var existing))
                     {
@@ -124,6 +130,36 @@ public sealed class LookupHistoryStore : IDisposable
                         if (firstAt < existing.FirstLookedUpAt)
                         {
                             existing.FirstLookedUpAt = firstAt;
+                            if (!string.IsNullOrWhiteSpace(normalizedContext))
+                            {
+                                existing.Context = normalizedContext;
+                                if (!string.IsNullOrWhiteSpace(normalizedSource))
+                                {
+                                    existing.Source = normalizedSource;
+                                }
+                            }
+                            else if (!string.IsNullOrWhiteSpace(normalizedSource) &&
+                                     string.IsNullOrWhiteSpace(existing.Source))
+                            {
+                                existing.Source = normalizedSource;
+                            }
+                        }
+                        else
+                        {
+                            if (string.IsNullOrWhiteSpace(existing.Context) &&
+                                !string.IsNullOrWhiteSpace(normalizedContext))
+                            {
+                                existing.Context = normalizedContext;
+                                if (!string.IsNullOrWhiteSpace(normalizedSource))
+                                {
+                                    existing.Source = normalizedSource;
+                                }
+                            }
+                            else if (string.IsNullOrWhiteSpace(existing.Source) &&
+                                     !string.IsNullOrWhiteSpace(normalizedSource))
+                            {
+                                existing.Source = normalizedSource;
+                            }
                         }
                         MergePages(existing.Pages, normalizedPages);
                     }
@@ -134,7 +170,9 @@ public sealed class LookupHistoryStore : IDisposable
                             Word = word,
                             Count = count,
                             Pages = normalizedPages,
-                            FirstLookedUpAt = firstAt
+                            FirstLookedUpAt = firstAt,
+                            Source = normalizedSource,
+                            Context = normalizedContext
                         };
                     }
                 }
@@ -153,7 +191,9 @@ public sealed class LookupHistoryStore : IDisposable
     public bool RecordLookupResult(
         DictionaryLookupResult? result,
         LookupSource source,
-        int? pdfPageNumber = null)
+        int? pdfPageNumber = null,
+        string? context = null,
+        string? sourceLabel = null)
     {
         string? canonical = ResolveCanonicalWord(result);
         if (canonical is null)
@@ -161,18 +201,21 @@ public sealed class LookupHistoryStore : IDisposable
             return false;
         }
 
-        return RecordLookup(canonical, source, pdfPageNumber);
+        return RecordLookup(canonical, source, pdfPageNumber, context, sourceLabel);
     }
 
     /// <summary>
     /// Records a lookup for <paramref name="canonicalWord"/>.
-    /// Only PDF lookups attach a 1-based page number. Repeat clicks of the same word at the
-    /// same source and page within the debounce window (default 60s) are ignored.
+    /// Only PDF lookups attach a 1-based page number. Preserves the first captured paragraph
+    /// context and source label (backfilling once if the initial lookup had no context).
+    /// Repeat clicks of the same word at the same location within the debounce window (default 60s) are ignored.
     /// </summary>
     public bool RecordLookup(
         string canonicalWord,
         LookupSource source,
-        int? pdfPageNumber = null)
+        int? pdfPageNumber = null,
+        string? context = null,
+        string? sourceLabel = null)
     {
         string word = canonicalWord?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(word))
@@ -183,6 +226,8 @@ public sealed class LookupHistoryStore : IDisposable
         int? effectivePage = (source == LookupSource.Pdf && pdfPageNumber is > 0)
             ? pdfPageNumber.Value
             : null;
+        string? normalizedContext = NormalizeContext(context);
+        string? normalizedSource = NormalizeSource(sourceLabel);
         DateTimeOffset now = _clock();
 
         lock (_lock)
@@ -193,13 +238,14 @@ public sealed class LookupHistoryStore : IDisposable
                 if (elapsed >= TimeSpan.Zero &&
                     elapsed < _duplicateDebounceWindow &&
                     recent.Source == source &&
-                    recent.PdfPageNumber == effectivePage)
+                    recent.PdfPageNumber == effectivePage &&
+                    string.Equals(recent.SourceLabel, normalizedSource, StringComparison.OrdinalIgnoreCase))
                 {
                     return false;
                 }
             }
 
-            _recentEvents[word] = new RecentLookupEvent(now, source, effectivePage);
+            _recentEvents[word] = new RecentLookupEvent(now, source, effectivePage, normalizedSource);
 
             if (_entries.TryGetValue(word, out var existing))
             {
@@ -207,6 +253,20 @@ public sealed class LookupHistoryStore : IDisposable
                 if (effectivePage.HasValue)
                 {
                     InsertPageSortedUnique(existing.Pages, effectivePage.Value);
+                }
+
+                // Preserve first-lookup context; backfill once if the earlier lookup had no context
+                if (string.IsNullOrWhiteSpace(existing.Context) && !string.IsNullOrWhiteSpace(normalizedContext))
+                {
+                    existing.Context = normalizedContext;
+                    if (!string.IsNullOrWhiteSpace(normalizedSource))
+                    {
+                        existing.Source = normalizedSource;
+                    }
+                }
+                else if (string.IsNullOrWhiteSpace(existing.Source) && !string.IsNullOrWhiteSpace(normalizedSource))
+                {
+                    existing.Source = normalizedSource;
                 }
             }
             else
@@ -216,7 +276,9 @@ public sealed class LookupHistoryStore : IDisposable
                     Word = word,
                     Count = 1,
                     FirstLookedUpAt = now,
-                    Pages = effectivePage.HasValue ? new List<int> { effectivePage.Value } : new List<int>()
+                    Pages = effectivePage.HasValue ? new List<int> { effectivePage.Value } : new List<int>(),
+                    Source = normalizedSource,
+                    Context = normalizedContext
                 };
                 _entries[word] = entry;
             }
@@ -251,7 +313,11 @@ public sealed class LookupHistoryStore : IDisposable
                 {
                     bool wordMatch = entry.Word.Contains(filter, StringComparison.OrdinalIgnoreCase);
                     bool pageMatch = hasNumericPageFilter && entry.Pages.Contains(filterPage);
-                    if (!wordMatch && !pageMatch)
+                    bool sourceMatch = !string.IsNullOrEmpty(entry.Source) &&
+                                       entry.Source.Contains(filter, StringComparison.OrdinalIgnoreCase);
+                    bool contextMatch = !string.IsNullOrEmpty(entry.Context) &&
+                                        entry.Context.Contains(filter, StringComparison.OrdinalIgnoreCase);
+                    if (!wordMatch && !pageMatch && !sourceMatch && !contextMatch)
                     {
                         continue;
                     }
@@ -452,5 +518,59 @@ public sealed class LookupHistoryStore : IDisposable
         {
             sortedPages.Insert(~idx, pageNumber);
         }
+    }
+
+    private static string? NormalizeContext(string? rawContext)
+    {
+        if (string.IsNullOrWhiteSpace(rawContext)) return null;
+
+        // Collapse whitespace/line breaks into single spaces for crisp paragraph storage
+        var sb = new System.Text.StringBuilder(Math.Min(rawContext.Length, MaxContextLength + 16));
+        bool prevSpace = true;
+        foreach (char ch in rawContext)
+        {
+            if (char.IsWhiteSpace(ch))
+            {
+                if (!prevSpace)
+                {
+                    sb.Append(' ');
+                    prevSpace = true;
+                }
+            }
+            else
+            {
+                sb.Append(ch);
+                prevSpace = false;
+            }
+
+            if (sb.Length >= MaxContextLength)
+            {
+                break;
+            }
+        }
+
+        string cleaned = sb.ToString().Trim();
+        if (cleaned.Length == 0) return null;
+        if (cleaned.Length >= MaxContextLength && rawContext.Trim().Length > MaxContextLength)
+        {
+            cleaned = cleaned.TrimEnd() + "…";
+        }
+        return cleaned;
+    }
+
+    private static string? NormalizeSource(string? rawSource)
+    {
+        if (string.IsNullOrWhiteSpace(rawSource)) return null;
+
+        string cleaned = rawSource
+            .Replace("\r", " ", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal)
+            .Trim();
+        if (cleaned.Length == 0) return null;
+        if (cleaned.Length > MaxSourceLength)
+        {
+            cleaned = cleaned[..MaxSourceLength].TrimEnd() + "…";
+        }
+        return cleaned;
     }
 }

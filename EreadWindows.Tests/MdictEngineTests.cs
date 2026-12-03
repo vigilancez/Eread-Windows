@@ -314,8 +314,9 @@ public class MdictEngineTests
             var light = await repo.LookupAsync("apple", darkMode: false);
             Assert.NotSame(firstDark, light);
 
-            // Zoom-aware popup & scroll hide script present in generated HTML
-            Assert.Contains("getComputedStyle(document.documentElement).zoom", firstDark.CombinedHtml);
+            // Unified selection bridge (context extraction, right-click summon & scroll rect sync) present in generated HTML
+            Assert.Contains("type: 'selection'", firstDark.CombinedHtml);
+            Assert.Contains("type: 'rightClick'", firstDark.CombinedHtml);
             Assert.Contains("addEventListener('scroll'", firstDark.CombinedHtml);
 
             // Disabling dictionary invalidates cache immediately

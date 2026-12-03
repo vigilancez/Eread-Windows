@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="EreadWindows.Controls.ReflowableReaderPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:EreadWindows.Controls"
+    IsTabStop="True"
+    UseSystemFocusVisuals="False"
+    AllowDrop="True"
+    DragOver="Root_DragOver"
+    Drop="Root_Drop">
+
+    <Grid x:Name="ViewportGrid" Background="{ThemeResource EreadViewportBgBrush}">
+        <!-- Reflowable Document WebView2 -->
+        <WebView2
+            x:Name="ReaderWebView"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch" />
+
+        <!-- Floating Selection Action Card Canvas (unified PDF style) -->
+        <Canvas x:Name="FloatingOverlayCanvas">
+            <controls:SelectionActionCardControl
+                x:Name="SelectionActionCard"
+                Visibility="Collapsed"
+                DictLookupClicked="CardDictLookup_Click"
+                LiteralTranslateClicked="CardLiteralTranslate_Click"
+                WhyTranslateClicked="CardWhyTranslate_Click"
+                ContextTranslateClicked="CardContextTranslate_Click"
+                AiWordDeepClicked="CardAiWordDeep_Click"
+                ReadAloudClicked="CardReadAloud_Click"
+                CopyClicked="CardCopy_Click"
+                DismissClicked="DismissSelectionButton_Click" />
+        </Canvas>
+
+        <!-- EPUB / Markdown Slide-Over Table of Contents Overlay -->
+        <Grid
+            x:Name="TocOverlay"
+            Visibility="Collapsed"
+            Background="Transparent">
+            <Border
+                Background="{ThemeResource EreadOverlayBrush}"
+                Tapped="TocBackdrop_Tapped" />
+
+            <Border
+                x:Name="TocDrawer"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Stretch"
+                Width="290"
+                Background="{ThemeResource EreadSurfaceElevatedBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1,0,0,0"
+                Padding="12,10">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                            <TextBlock
+                                Text="章节目录"
+                                FontSize="13.5"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                            <TextBlock
+                                x:Name="TocBookSubtitleText"
+                                FontSize="11"
+                                Foreground="{ThemeResource EreadTextMutedBrush}"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            Content="×"
+                            Click="CloseTocButton_Click"
+                            Width="26"
+                            Height="26"
+                            Padding="0"
+                            CornerRadius="13"
+                            FontSize="13" />
+                    </Grid>
+
+                    <ScrollViewer
+                        Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="TocItemsPanel" Spacing="3" Padding="0,2,4,12" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Subtle status toast -->
+        <Border
+            x:Name="ToastBanner"
+            Visibility="Collapsed"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            Margin="0,0,0,14"
+            Padding="12,6"
+            CornerRadius="16"
+            Background="{ThemeResource EreadToastBgBrush}"
+            IsHitTestVisible="False">
+            <TextBlock
+                x:Name="ToastBannerText"
+                FontSize="12"
+                Foreground="White" />
+        </Border>
+    </Grid>
+</UserControl>
+

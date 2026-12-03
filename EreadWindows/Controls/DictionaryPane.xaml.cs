@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text.Json;
 using EreadWindows.Core.Dict;
 using EreadWindows.Core.Models;
@@ -10,6 +11,8 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Core;
@@ -53,6 +56,12 @@ public sealed partial class DictionaryPane : UserControl
         })()
         """;
 
+    private sealed record ActiveSelectionState(
+        string SelectedText,
+        string ContextText,
+        bool IsWord,
+        Rect AnchorRectDip);
+
     private DictionaryRepository? _repository;
     private LocalDictServer? _localServer;
     private LookupHistoryStore? _historyStore;
@@ -67,20 +76,29 @@ public sealed partial class DictionaryPane : UserControl
     private string? _lastNavigatedWord;
     private IReadOnlyList<LoadedDictionaryInfo> _dictionaries = Array.Empty<LoadedDictionaryInfo>();
     private PdfActionShortcutSettings _pdfShortcuts = new();
+    private ActiveSelectionState? _activeSelection;
+    private CancellationTokenSource? _toastCts;
 
     public event Action? ManageDictionariesRequested;
     public event Action<bool>? AutoPronounceChanged;
     public event Action<int>? ZoomPercentChanged;
     public event Action<string>? QueryChanged;
-    public event Action<PdfSelectionAction>? PdfActionShortcutTriggered;
+    public event Action<string>? LiteralTranslateRequested;
+    public event Action<string>? WhyTranslateRequested;
+    public event Action<string, string>? ContextTranslateRequested;
+    public event Action<string, string>? WordDeepAnalysisRequested;
+    public event Action<string>? ReadAloudRequested;
 
     public int ZoomPercent => _zoomPercent;
     public bool AutoPronounceEnabled => _autoPronounceEnabled;
+    public bool AutoShowSelectionMenu { get; private set; } = true;
+    public bool HasActiveSelection => _activeSelection is not null;
     public string? LastQuery => _lastNavigatedWord;
 
     public DictionaryPane()
     {
         InitializeComponent();
+        ViewportGrid.SizeChanged += (_, _) => RepositionActionCard();
     }
 
     public void AttachServices(
@@ -116,10 +134,65 @@ public sealed partial class DictionaryPane : UserControl
         _ = ApplyThemeToWebViewAsync();
     }
 
+    public void SetAutoShowSelectionMenu(bool enabled)
+    {
+        AutoShowSelectionMenu = enabled;
+        if (!enabled)
+        {
+            SelectionActionCard.Visibility = Visibility.Collapsed;
+        }
+        else if (_activeSelection is not null)
+        {
+            ShowSelectionActionCard(_activeSelection);
+        }
+    }
+
     public void UpdatePdfActionShortcuts(PdfActionShortcutSettings shortcuts)
     {
         _pdfShortcuts = shortcuts.Clone();
+        SelectionActionCard.UpdateShortcutTooltips(shortcuts);
         _ = ApplyShortcutsToWebViewAsync();
+    }
+
+    public void ClearSelection(bool notifyWebView = true)
+    {
+        _activeSelection = null;
+        SelectionActionCard.Visibility = Visibility.Collapsed;
+        if (notifyWebView && _webViewReady && DictWebView.CoreWebView2 is not null)
+        {
+            _ = DictWebView.CoreWebView2.ExecuteScriptAsync("window.__ereadClearSelection && window.__ereadClearSelection();");
+        }
+    }
+
+    public bool TriggerSelectionAction(PdfSelectionAction action)
+    {
+        if (_activeSelection is null) return false;
+        switch (action)
+        {
+            case PdfSelectionAction.DictLookup:
+                TriggerDictLookup();
+                return true;
+            case PdfSelectionAction.LiteralTranslate:
+                TriggerLiteralTranslate();
+                return true;
+            case PdfSelectionAction.WhyTranslate:
+                TriggerWhyTranslate();
+                return true;
+            case PdfSelectionAction.ContextTranslate:
+                TriggerContextTranslate();
+                return true;
+            case PdfSelectionAction.AiWordDeep:
+                TriggerAiWordDeep();
+                return true;
+            case PdfSelectionAction.ReadAloud:
+                TriggerReadAloud();
+                return true;
+            case PdfSelectionAction.Copy:
+                TriggerCopy();
+                return true;
+            default:
+                return false;
+        }
     }
 
     public void SetZoomPercent(int percent, bool notify = true)
@@ -183,7 +256,9 @@ public sealed partial class DictionaryPane : UserControl
         bool suppressAutoPronounce = false,
         LookupSource source = LookupSource.Dictionary,
         int? pdfPageNumber = null,
-        bool recordHistory = true)
+        bool recordHistory = true,
+        string? context = null,
+        string? sourceLabel = null)
     {
         string cleaned = HtmlResourceRewriter.CleanSelectedLookupText(rawWord);
         if (string.IsNullOrWhiteSpace(cleaned)) return;
@@ -200,6 +275,7 @@ public sealed partial class DictionaryPane : UserControl
             }
         }
 
+        ClearSelection(notifyWebView: false);
         long version = Interlocked.Increment(ref _lookupVersion);
         if (suppressAutoPronounce)
         {
@@ -221,7 +297,12 @@ public sealed partial class DictionaryPane : UserControl
 
             if (recordHistory && !forceReload)
             {
-                _historyStore?.RecordLookupResult(result, source, pdfPageNumber);
+                string? effectiveSourceLabel = !string.IsNullOrWhiteSpace(sourceLabel)
+                    ? sourceLabel
+                    : source == LookupSource.Dictionary
+                        ? "离线词典"
+                        : null;
+                _historyStore?.RecordLookupResult(result, source, pdfPageNumber, context, effectiveSourceLabel);
             }
 
             await EnsureWebViewInitializedAsync();
@@ -316,21 +397,97 @@ public sealed partial class DictionaryPane : UserControl
             if (!root.TryGetProperty("type", out var tProp)) return;
             string? msgType = tProp.GetString();
 
-            if (msgType == "lookup" && root.TryGetProperty("word", out var wProp))
+            switch (msgType)
             {
-                string? word = wProp.GetString();
-                if (!string.IsNullOrWhiteSpace(word))
+                case "lookup":
                 {
-                    _ = LookupWordAsync(word, source: LookupSource.Dictionary);
+                    if (root.TryGetProperty("word", out var wProp))
+                    {
+                        string? word = wProp.GetString();
+                        string? context = root.TryGetProperty("context", out var cProp) ? cProp.GetString() : null;
+                        if (!string.IsNullOrWhiteSpace(word))
+                        {
+                            DispatcherQueue.TryEnqueue(() =>
+                                _ = LookupWordAsync(word, source: LookupSource.Dictionary, context: context, sourceLabel: "离线词典"));
+                        }
+                    }
+                    break;
                 }
-            }
-            else if (msgType == "pdfActionShortcut" &&
-                root.TryGetProperty("action", out var aProp) &&
-                aProp.TryGetInt32(out int actionId) &&
-                Enum.IsDefined(typeof(PdfSelectionAction), actionId))
-            {
-                var action = (PdfSelectionAction)actionId;
-                DispatcherQueue.TryEnqueue(() => PdfActionShortcutTriggered?.Invoke(action));
+
+                case "selection":
+                {
+                    string text = root.TryGetProperty("text", out var txtProp) ? txtProp.GetString() ?? string.Empty : string.Empty;
+                    string context = root.TryGetProperty("context", out var ctxProp) ? ctxProp.GetString() ?? string.Empty : string.Empty;
+                    bool isWord = root.TryGetProperty("isWord", out var wProp) && wProp.GetBoolean();
+                    Rect rect = ReadRect(root);
+                    if (string.IsNullOrWhiteSpace(text)) return;
+
+                    var sel = new ActiveSelectionState(text.Trim(), context.Trim(), isWord, rect);
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        _activeSelection = sel;
+                        if (AutoShowSelectionMenu)
+                        {
+                            ShowSelectionActionCard(sel);
+                        }
+                        else
+                        {
+                            SelectionActionCard.Visibility = Visibility.Collapsed;
+                        }
+                    });
+                    break;
+                }
+
+                case "rightClick":
+                {
+                    string text = root.TryGetProperty("text", out var txtProp) ? txtProp.GetString() ?? string.Empty : string.Empty;
+                    string context = root.TryGetProperty("context", out var ctxProp) ? ctxProp.GetString() ?? string.Empty : string.Empty;
+                    bool isWord = root.TryGetProperty("isWord", out var wProp) && wProp.GetBoolean();
+                    Rect rect = ReadRect(root);
+                    if (string.IsNullOrWhiteSpace(text)) return;
+
+                    var sel = new ActiveSelectionState(text.Trim(), context.Trim(), isWord, rect);
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        _activeSelection = sel;
+                        ShowSelectionActionCard(sel);
+                    });
+                    break;
+                }
+
+                case "selectionRect":
+                {
+                    Rect rect = ReadRect(root);
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (_activeSelection is null) return;
+                        _activeSelection = _activeSelection with { AnchorRectDip = rect };
+                        RepositionActionCard();
+                    });
+                    break;
+                }
+
+                case "clearSelection":
+                {
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        _activeSelection = null;
+                        SelectionActionCard.Visibility = Visibility.Collapsed;
+                    });
+                    break;
+                }
+
+                case "localSelectionShortcut":
+                {
+                    if (root.TryGetProperty("action", out var aProp) &&
+                        aProp.TryGetInt32(out int actionId) &&
+                        Enum.IsDefined(typeof(PdfSelectionAction), actionId))
+                    {
+                        var action = (PdfSelectionAction)actionId;
+                        DispatcherQueue.TryEnqueue(() => TriggerSelectionAction(action));
+                    }
+                    break;
+                }
             }
         }
         catch
@@ -492,7 +649,7 @@ public sealed partial class DictionaryPane : UserControl
             foreach (var action in PdfActionShortcutSettings.OrderedActions)
             {
                 var b = _pdfShortcuts.GetBinding(action);
-                if (!b.IsBound || b.IsMouseSideButton) continue;
+                if (!b.IsBound) continue;
                 items.Add(new
                 {
                     vk = b.VirtualKeyCode,
@@ -508,38 +665,47 @@ public sealed partial class DictionaryPane : UserControl
                   window.__ereadPdfShortcuts = {{shortcutsJson}};
                   if (window.__ereadDictShortcutInstalled) return;
                   window.__ereadDictShortcutInstalled = true;
+
+                  function dispatchIfSelected(vk, ctrl, alt, shift) {
+                    var list = window.__ereadPdfShortcuts;
+                    if (!list || !list.length) return false;
+                    var sel = window.getSelection ? window.getSelection() : null;
+                    var selText = sel ? (sel.toString() || '').trim() : '';
+                    if (!selText) return false;
+
+                    for (var i = 0; i < list.length; i++) {
+                      var item = list[i];
+                      if (item.vk === vk &&
+                          !!item.ctrl === !!ctrl &&
+                          !!item.alt === !!alt &&
+                          !!item.shift === !!shift) {
+                        if (window.chrome && window.chrome.webview) {
+                          window.chrome.webview.postMessage({ type: 'localSelectionShortcut', action: item.action });
+                        }
+                        return true;
+                      }
+                    }
+                    return false;
+                  }
+
                   document.addEventListener('keydown', function(e) {
                     if (e.repeat) return;
                     var el = e.target;
                     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-                    var list = window.__ereadPdfShortcuts;
-                    if (!list || !list.length) return;
                     var vk = e.keyCode || e.which || 0;
                     if (!vk) return;
-                    for (var i = 0; i < list.length; i++) {
-                      var item = list[i];
-                      if (item.vk === vk &&
-                          !!item.ctrl === !!e.ctrlKey &&
-                          !!item.alt === !!e.altKey &&
-                          !!item.shift === !!e.shiftKey) {
-                        var sel = window.getSelection ? window.getSelection() : null;
-                        var selText = sel ? (sel.toString() || '').trim() : '';
-                        if (item.action === 5 && selText.length > 0) return;
-                        if (item.action === 0 && selText.length > 0 && selText.length <= 80) {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          if (window.chrome && window.chrome.webview) {
-                            window.chrome.webview.postMessage({ type: 'lookup', word: selText });
-                          }
-                          return;
-                        }
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (window.chrome && window.chrome.webview) {
-                          window.chrome.webview.postMessage({ type: 'pdfActionShortcut', action: item.action });
-                        }
-                        return;
-                      }
+                    if (dispatchIfSelected(vk, e.ctrlKey, e.altKey, e.shiftKey)) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
+                  }, true);
+
+                  document.addEventListener('mousedown', function(e) {
+                    if (e.button !== 3 && e.button !== 4) return;
+                    var vk = e.button === 3 ? 5 : 6;
+                    if (dispatchIfSelected(vk, e.ctrlKey, e.altKey, e.shiftKey)) {
+                      e.preventDefault();
+                      e.stopPropagation();
                     }
                   }, true);
                 })();
@@ -549,6 +715,143 @@ public sealed partial class DictionaryPane : UserControl
         catch
         {
         }
+    }
+
+    private static Rect ReadRect(JsonElement root)
+    {
+        if (root.TryGetProperty("rect", out var rProp) && rProp.ValueKind == JsonValueKind.Object)
+        {
+            double left = rProp.TryGetProperty("left", out var l) ? l.GetDouble() : 80;
+            double top = rProp.TryGetProperty("top", out var t) ? t.GetDouble() : 80;
+            double right = rProp.TryGetProperty("right", out var r) ? r.GetDouble() : left + 60;
+            double bottom = rProp.TryGetProperty("bottom", out var b) ? b.GetDouble() : top + 24;
+            return new Rect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+        }
+        return new Rect(80, 80, 60, 24);
+    }
+
+    private void ShowSelectionActionCard(ActiveSelectionState selection)
+    {
+        SelectionActionCard.Prepare(selection.SelectedText, selection.IsWord, ViewportGrid.ActualWidth);
+        SelectionActionCard.Visibility = Visibility.Visible;
+        SelectionActionCard.UpdateLayout();
+        RepositionActionCard();
+    }
+
+    private void RepositionActionCard()
+    {
+        if (_activeSelection is null || SelectionActionCard.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        double vpW = ViewportGrid.ActualWidth;
+        double vpH = ViewportGrid.ActualHeight;
+        if (vpW <= 0 || vpH <= 0) return;
+
+        SelectionActionCard.UpdateResponsiveLayout(vpW);
+        SelectionActionCard.UpdateLayout();
+        double cardW = SelectionActionCard.ActualWidth > 0 ? SelectionActionCard.ActualWidth : 340;
+        double cardH = SelectionActionCard.ActualHeight > 0 ? SelectionActionCard.ActualHeight : 78;
+
+        var anchor = _activeSelection.AnchorRectDip;
+        double centerX = anchor.Left + anchor.Width * 0.5;
+        double left = Math.Clamp(centerX - cardW * 0.5, 8, Math.Max(8, vpW - cardW - 8));
+
+        double belowTop = anchor.Bottom + 10;
+        double aboveTop = anchor.Top - cardH - 10;
+        double top = belowTop + cardH <= vpH - 8
+            ? belowTop
+            : (aboveTop >= 8 ? aboveTop : Math.Clamp(belowTop, 8, Math.Max(8, vpH - cardH - 8)));
+
+        Canvas.SetLeft(SelectionActionCard, left);
+        Canvas.SetTop(SelectionActionCard, top);
+    }
+
+    private void ShowToast(string message)
+    {
+        ToastBannerText.Text = message;
+        ToastBanner.Visibility = Visibility.Visible;
+
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _toastCts = cts;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(2000, cts.Token);
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!cts.Token.IsCancellationRequested)
+                    {
+                        ToastBanner.Visibility = Visibility.Collapsed;
+                    }
+                });
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
+    }
+
+    private void CardDictLookup_Click() => TriggerDictLookup();
+    private void CardLiteralTranslate_Click() => TriggerLiteralTranslate();
+    private void CardWhyTranslate_Click() => TriggerWhyTranslate();
+    private void CardContextTranslate_Click() => TriggerContextTranslate();
+    private void CardAiWordDeep_Click() => TriggerAiWordDeep();
+    private void CardReadAloud_Click() => TriggerReadAloud();
+    private void CardCopy_Click() => TriggerCopy();
+    private void DismissSelectionButton_Click() => ClearSelection();
+
+    private void TriggerDictLookup()
+    {
+        if (_activeSelection is null) return;
+        string text = _activeSelection.SelectedText;
+        string context = _activeSelection.ContextText;
+        ClearSelection(notifyWebView: false);
+        _ = LookupWordAsync(text, source: LookupSource.Dictionary, context: context, sourceLabel: "离线词典");
+    }
+
+    private void TriggerLiteralTranslate()
+    {
+        if (_activeSelection is null) return;
+        LiteralTranslateRequested?.Invoke(_activeSelection.SelectedText);
+    }
+
+    private void TriggerWhyTranslate()
+    {
+        if (_activeSelection is null) return;
+        WhyTranslateRequested?.Invoke(_activeSelection.SelectedText);
+    }
+
+    private void TriggerContextTranslate()
+    {
+        if (_activeSelection is null) return;
+        ContextTranslateRequested?.Invoke(_activeSelection.SelectedText, _activeSelection.ContextText);
+    }
+
+    private void TriggerAiWordDeep()
+    {
+        if (_activeSelection is null) return;
+        WordDeepAnalysisRequested?.Invoke(_activeSelection.SelectedText, _activeSelection.ContextText);
+    }
+
+    private void TriggerReadAloud()
+    {
+        if (_activeSelection is null) return;
+        ReadAloudRequested?.Invoke(_activeSelection.SelectedText);
+    }
+
+    private void TriggerCopy()
+    {
+        if (_activeSelection is null) return;
+        var pkg = new DataPackage();
+        pkg.SetText(_activeSelection.SelectedText);
+        Clipboard.SetContent(pkg);
+        ShowToast("已复制到剪贴板");
     }
 
     private void ManageDictsButton_Click(object sender, RoutedEventArgs e) => ManageDictionariesRequested?.Invoke();

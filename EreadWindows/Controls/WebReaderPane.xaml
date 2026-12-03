@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="EreadWindows.Controls.WebReaderPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:EreadWindows.Controls">
+
+    <Grid
+        x:Name="ViewportGrid"
+        Background="{ThemeResource EreadViewportBgBrush}">
+
+        <!-- Embedded Live WebView2 -->
+        <WebView2
+            x:Name="WebBrowserView"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch" />
+
+        <!-- Subtle Top Loading Progress Bar -->
+        <ProgressBar
+            x:Name="LoadingBar"
+            IsIndeterminate="True"
+            Visibility="Collapsed"
+            Height="2.5"
+            VerticalAlignment="Top"
+            HorizontalAlignment="Stretch"
+            IsHitTestVisible="False" />
+
+        <!-- Floating Selection Action Card Canvas (unified PDF style) -->
+        <Canvas x:Name="FloatingOverlayCanvas">
+            <controls:SelectionActionCardControl
+                x:Name="SelectionActionCard"
+                Visibility="Collapsed"
+                DictLookupClicked="CardDictLookup_Click"
+                LiteralTranslateClicked="CardLiteralTranslate_Click"
+                WhyTranslateClicked="CardWhyTranslate_Click"
+                ContextTranslateClicked="CardContextTranslate_Click"
+                AiWordDeepClicked="CardAiWordDeep_Click"
+                ReadAloudClicked="CardReadAloud_Click"
+                CopyClicked="CardCopy_Click"
+                DismissClicked="DismissSelectionButton_Click" />
+        </Canvas>
+
+        <!-- Toast Feedback Banner -->
+        <Border
+            x:Name="ToastBanner"
+            Visibility="Collapsed"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            Margin="0,0,0,18"
+            Padding="14,7"
+            CornerRadius="16"
+            Background="{ThemeResource EreadToastBgBrush}"
+            IsHitTestVisible="False">
+            <TextBlock
+                x:Name="ToastBannerText"
+                FontSize="12"
+                Foreground="White" />
+        </Border>
+    </Grid>
+</UserControl>

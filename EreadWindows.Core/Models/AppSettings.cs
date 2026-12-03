@@ -1,3 +1,5 @@
+using EreadWindows.Core.Documents;
+
 namespace EreadWindows.Core.Models;
 
 public enum WordLookupGesture
@@ -11,6 +13,12 @@ public enum WorkspacePaneKind
     Pdf = 0,
     Dictionary = 1,
     Gemini = 2
+}
+
+public enum WebSearchEngineKind
+{
+    Bing = 0,
+    Google = 1
 }
 
 public sealed class AppSettings
@@ -55,6 +63,27 @@ public sealed class AppSettings
     public int LastPdfPageIndex { get; set; }
     public double PdfZoomFactor { get; set; } = 1.0;
 
+    /// <summary>Last opened reading document path (PDF, EPUB, TXT, or Markdown). Falls back to LastPdfPath.</summary>
+    public string? LastDocumentPath { get; set; }
+
+    /// <summary>Saved chapter index for the last opened EPUB / reflowable document.</summary>
+    public int LastReflowableChapterIndex { get; set; }
+
+    /// <summary>Saved vertical scroll ratio (0..1) inside the active reflowable chapter.</summary>
+    public double LastReflowableScrollRatio { get; set; }
+
+    /// <summary>Font zoom percent (60..220) for EPUB / TXT / Markdown / clipboard reading.</summary>
+    public int ReflowableZoomPercent { get; set; } = 100;
+
+    /// <summary>Preferred search engine for the embedded web reader address bar (Bing or Google).</summary>
+    public WebSearchEngineKind WebSearchEngine { get; set; } = WebSearchEngineKind.Bing;
+
+    /// <summary>Ordered open reading tabs persisted across restarts (local files + unclosed clipboard tabs).</summary>
+    public List<PersistedReaderTab> OpenTabs { get; set; } = new();
+
+    /// <summary>TabId of the currently active reading tab.</summary>
+    public string? ActiveTabId { get; set; }
+
     /// <summary>Local folders scanned recursively for .mdx / .mdd / .css / .js / .ini files (zero-copy).</summary>
     public List<string> DictionaryFolders { get; set; } = new();
 
@@ -81,6 +110,9 @@ public sealed class AppSettings
     /// <summary>Independent toggle for eye-friendly hue-preserving dark paper inversion on PDF pages (off by default).</summary>
     public bool PdfDarkReadingEnabled { get; set; } = false;
 
+    /// <summary>Whether selecting text in the PDF automatically pops up the floating secondary action menu.</summary>
+    public bool AutoShowPdfSelectionMenu { get; set; } = true;
+
     /// <summary>Normalized horizontal position (0..1) of the floating control hub button.</summary>
     public double FloatingButtonRelX { get; set; } = 1.0;
 
@@ -89,5 +121,8 @@ public sealed class AppSettings
 
     /// <summary>User-configurable shortcuts for the PDF selection secondary menu actions.</summary>
     public PdfActionShortcutSettings PdfActionShortcuts { get; set; } = new();
+
+    /// <summary>Optional user-customized prompt templates for the PDF selection AI actions.</summary>
+    public AiPromptSettings AiPrompts { get; set; } = new();
 }
 

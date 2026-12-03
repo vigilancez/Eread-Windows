@@ -12,7 +12,9 @@ namespace EreadWindows.Views;
 public sealed partial class SettingsDialog : ContentDialog
 {
     private bool _isLoading = true;
+    private bool _isUpdatingPromptEditor;
     private readonly PdfActionShortcutSettings _shortcuts;
+    private readonly AiPromptSettings _aiPrompts;
     private readonly Dictionary<PdfSelectionAction, Button> _captureButtons = new();
     private PdfSelectionAction? _recordingAction;
     private bool _suppressNextEscapeClose;
@@ -25,6 +27,7 @@ public sealed partial class SettingsDialog : ContentDialog
     public event Action<bool>? ThreePaneModeChanged;
     public event Action<double>? SplitRatioPresetSelected;
     public event Action<PdfActionShortcutSettings>? PdfActionShortcutsChanged;
+    public event Action<AiPromptSettings>? AiPromptsChanged;
 
     public bool OpenUserGuideRequested { get; private set; }
 
@@ -37,6 +40,9 @@ public sealed partial class SettingsDialog : ContentDialog
         _shortcuts = (current.PdfActionShortcuts ?? new PdfActionShortcutSettings()).Clone();
         _shortcuts.Normalize();
 
+        _aiPrompts = (current.AiPrompts ?? new AiPromptSettings()).Clone();
+        _aiPrompts.Normalize();
+
         DarkModeToggle.IsOn = current.IsDarkModeEnabled;
         PdfDarkReadingToggle.IsOn = current.PdfDarkReadingEnabled;
         GestureComboBox.SelectedIndex = current.WordLookupGesture == WordLookupGesture.SingleClickSelectClickAgainLookup ? 1 : 0;
@@ -44,6 +50,7 @@ public sealed partial class SettingsDialog : ContentDialog
         GeminiCompactToggle.IsOn = current.GeminiCompactModeEnabled;
         ThreePaneModeToggle.IsOn = current.IsThreePaneMode;
 
+        InitializePromptEditor();
         BuildShortcutRows();
         RefreshShortcutButtons();
 
@@ -52,6 +59,93 @@ public sealed partial class SettingsDialog : ContentDialog
         Closing += SettingsDialog_Closing;
 
         _isLoading = false;
+    }
+
+    private void InitializePromptEditor()
+    {
+        PromptKindComboBox.Items.Clear();
+        foreach (var kind in AiPromptSettings.OrderedKinds)
+        {
+            PromptKindComboBox.Items.Add(new ComboBoxItem
+            {
+                Content = AiPromptSettings.GetLabel(kind),
+                Tag = kind
+            });
+        }
+
+        PromptKindComboBox.SelectedIndex = 0;
+        LoadSelectedPromptIntoEditor();
+    }
+
+    private AiPromptKind GetSelectedPromptKind()
+    {
+        if (PromptKindComboBox.SelectedItem is ComboBoxItem item && item.Tag is AiPromptKind kind)
+        {
+            return kind;
+        }
+        return AiPromptKind.WordLookup;
+    }
+
+    private void LoadSelectedPromptIntoEditor()
+    {
+        var kind = GetSelectedPromptKind();
+        _isUpdatingPromptEditor = true;
+        try
+        {
+            PromptTemplateTextBox.Text = _aiPrompts.GetEffectiveTemplate(kind);
+        }
+        finally
+        {
+            _isUpdatingPromptEditor = false;
+        }
+
+        UpdatePromptEditorStatus(kind);
+    }
+
+    private void UpdatePromptEditorStatus(AiPromptKind kind)
+    {
+        bool customized = _aiPrompts.IsCustomized(kind);
+        string status = customized ? "已自定义" : "默认模板";
+        PromptPlaceholderHintText.Text = $"{AiPromptSettings.GetPlaceholderHint(kind)} · {status}";
+        ResetPromptButton.IsEnabled = customized;
+    }
+
+    private void PromptKindComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PromptKindComboBox.SelectedIndex < 0)
+        {
+            return;
+        }
+        LoadSelectedPromptIntoEditor();
+    }
+
+    private void PromptTemplateTextBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        if (_recordingAction.HasValue)
+        {
+            CancelRecording();
+        }
+    }
+
+    private void PromptTemplateTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoading || _isUpdatingPromptEditor)
+        {
+            return;
+        }
+
+        var kind = GetSelectedPromptKind();
+        _aiPrompts.SetCustomTemplate(kind, PromptTemplateTextBox.Text);
+        UpdatePromptEditorStatus(kind);
+        AiPromptsChanged?.Invoke(_aiPrompts.Clone());
+    }
+
+    private void ResetPromptButton_Click(object sender, RoutedEventArgs e)
+    {
+        var kind = GetSelectedPromptKind();
+        _aiPrompts.ResetToDefault(kind);
+        LoadSelectedPromptIntoEditor();
+        AiPromptsChanged?.Invoke(_aiPrompts.Clone());
     }
 
     private void BuildShortcutRows()

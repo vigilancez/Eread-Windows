@@ -72,15 +72,21 @@ public class LookupHistoryTests
         var now = new DateTimeOffset(2026, 11, 30, 21, 0, 0, TimeSpan.FromHours(8));
         using var store = new LookupHistoryStore(clock: () => now);
 
-        // Dictionary, AI, Manual sources never bind a PDF page even if a page arg is passed
+        // Dictionary, AI, Manual, EPUB, TXT, Markdown, Clipboard sources never bind a PDF page even if a page arg is passed
         Assert.True(store.RecordLookup("ephemeral", LookupSource.Dictionary, pdfPageNumber: 99));
         now = now.AddMinutes(2);
         Assert.True(store.RecordLookup("ephemeral", LookupSource.Ai, pdfPageNumber: 77));
         now = now.AddMinutes(2);
         Assert.True(store.RecordLookup("ephemeral", LookupSource.Manual, pdfPageNumber: 55));
+        now = now.AddMinutes(2);
+        Assert.True(store.RecordLookup("ephemeral", LookupSource.Epub, pdfPageNumber: 3, context: "Epub paragraph.", sourceLabel: "Novel · 第3章"));
+        now = now.AddMinutes(2);
+        Assert.True(store.RecordLookup("ephemeral", LookupSource.Text, pdfPageNumber: 1, context: "Text paragraph.", sourceLabel: "Notes (TXT)"));
+        now = now.AddMinutes(2);
+        Assert.True(store.RecordLookup("ephemeral", LookupSource.Clipboard, pdfPageNumber: 1, context: "Clipboard paragraph.", sourceLabel: "剪贴板 · News"));
 
         var entry = Assert.Single(store.Query());
-        Assert.Equal(3, entry.Count);
+        Assert.Equal(6, entry.Count);
         Assert.Empty(entry.Pages);
 
         // Now look up in PDF on pages 45, 12, and 45 again (after debounce)
@@ -92,7 +98,7 @@ public class LookupHistoryTests
         Assert.True(store.RecordLookup("ephemeral", LookupSource.Pdf, pdfPageNumber: 45));
 
         entry = Assert.Single(store.Query());
-        Assert.Equal(6, entry.Count);
+        Assert.Equal(9, entry.Count);
         Assert.Equal(new[] { 12, 45 }, entry.Pages);
     }
 
@@ -266,6 +272,8 @@ public class LookupHistoryTests
                 Word = "abandon",
                 Count = 3,
                 Pages = new List<int> { 12, 45 },
+                Source = "BookA · P.12",
+                Context = "They had to abandon the ship before dawn.",
                 FirstLookedUpAt = t
             },
             new()
@@ -273,6 +281,8 @@ public class LookupHistoryTests
                 Word = "a, \"quoted\" | phrase",
                 Count = 1,
                 Pages = new List<int>(),
+                Source = "Novel · 第2章",
+                Context = "He used a, \"quoted\" | phrase here.",
                 FirstLookedUpAt = t.AddMinutes(5)
             }
         };
@@ -283,18 +293,80 @@ public class LookupHistoryTests
         Assert.NotNull(roundTrip);
         Assert.Equal(2, roundTrip!.Count);
         Assert.Equal(new[] { 12, 45 }, roundTrip[0].Pages);
+        Assert.Equal("BookA · P.12", roundTrip[0].Source);
+        Assert.Equal("They had to abandon the ship before dawn.", roundTrip[0].Context);
 
         // CSV
         string csv = LookupHistoryExporter.Export(entries, LookupHistoryExportFormat.Csv);
-        Assert.Contains("word,count,pages,firstLookedUpAt", csv);
-        Assert.Contains("abandon,3,\"12, 45\",2026-11-30T21:30:00+08:00", csv);
-        Assert.Contains("\"a, \"\"quoted\"\" | phrase\",1,,2026-11-30T21:35:00+08:00", csv);
+        Assert.Contains("word,count,pages,source,context,firstLookedUpAt", csv);
+        Assert.Contains("abandon,3,\"12, 45\",BookA · P.12,They had to abandon the ship before dawn.,2026-11-30T21:30:00+08:00", csv);
+        Assert.Contains("\"a, \"\"quoted\"\" | phrase\",1,,Novel · 第2章,\"He used a, \"\"quoted\"\" | phrase here.\",2026-11-30T21:35:00+08:00", csv);
 
         // Markdown
         string md = LookupHistoryExporter.Export(entries, LookupHistoryExportFormat.Markdown);
-        Assert.Contains("| Word | Count | PDF Pages | First Looked Up |", md);
-        Assert.Contains("| abandon | 3 | 12, 45 |", md);
-        Assert.Contains("| a, \"quoted\" \\| phrase | 1 | - |", md);
+        Assert.Contains("| Word | Count | PDF Pages | Source | Context | First Looked Up |", md);
+        Assert.Contains("| abandon | 3 | 12, 45 | BookA · P.12 | They had to abandon the ship before dawn. |", md);
+        Assert.Contains("| a, \"quoted\" \\| phrase | 1 | - | Novel · 第2章 | He used a, \"quoted\" \\| phrase here. |", md);
+    }
+
+    [Fact]
+    public void FirstLookupContextAndSource_ArePreserved_AndBackfilledOnceIfInitiallyMissing()
+    {
+        var now = new DateTimeOffset(2026, 12, 1, 22, 0, 0, TimeSpan.FromHours(8));
+        using var store = new LookupHistoryStore(clock: () => now);
+
+        // 1. Word looked up first in EPUB with full paragraph -> locked in
+        Assert.True(store.RecordLookup(
+            "serendipity",
+            LookupSource.Epub,
+            pdfPageNumber: null,
+            context: "Finding that bookshop was pure   serendipity.\nWe stayed for hours.",
+            sourceLabel: "Travelogue · 第4章"));
+
+        // 2. Subsequent lookup in PDF must NOT overwrite first context/source, though it does add PDF page
+        now = now.AddMinutes(5);
+        Assert.True(store.RecordLookup(
+            "serendipity",
+            LookupSource.Pdf,
+            pdfPageNumber: 22,
+            context: "Another completely different sentence.",
+            sourceLabel: "Essay · P.22"));
+
+        var serendipity = store.Query(searchText: "Travelogue").Single();
+        Assert.Equal("serendipity", serendipity.Word);
+        Assert.Equal(2, serendipity.Count);
+        Assert.Equal(new[] { 22 }, serendipity.Pages);
+        Assert.Equal("Travelogue · 第4章", serendipity.Source);
+        Assert.Equal("Finding that bookshop was pure serendipity. We stayed for hours.", serendipity.Context);
+
+        // 3. Word looked up first manually (no context), then in clipboard (has context) -> backfills once
+        now = now.AddMinutes(5);
+        Assert.True(store.RecordLookup("eloquent", LookupSource.Manual, sourceLabel: "手动搜索"));
+        var beforeBackfill = store.Query(searchText: "eloquent").Single();
+        Assert.Null(beforeBackfill.Context);
+        Assert.Equal("手动搜索", beforeBackfill.Source);
+
+        now = now.AddMinutes(5);
+        Assert.True(store.RecordLookup(
+            "eloquent",
+            LookupSource.Clipboard,
+            context: "Her speech was remarkably eloquent and moving.",
+            sourceLabel: "剪贴板 · Commencement"));
+
+        // Third lookup should NOT overwrite the backfilled context
+        now = now.AddMinutes(5);
+        Assert.True(store.RecordLookup(
+            "eloquent",
+            LookupSource.Text,
+            context: "A later paragraph that should not replace first context.",
+            sourceLabel: "Notes (TXT)"));
+
+        var eloquent = store.Query(searchText: "remarkably").Single();
+        Assert.Equal("eloquent", eloquent.Word);
+        Assert.Equal(3, eloquent.Count);
+        Assert.Empty(eloquent.Pages);
+        Assert.Equal("剪贴板 · Commencement", eloquent.Source);
+        Assert.Equal("Her speech was remarkably eloquent and moving.", eloquent.Context);
     }
 }
 

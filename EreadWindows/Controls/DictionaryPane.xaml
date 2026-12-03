@@ -2,10 +2,11 @@
 <UserControl
     x:Class="EreadWindows.Controls.DictionaryPane"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:EreadWindows.Controls">
 
     <!-- Full-bleed Dictionary Content Area (controls live in floating hub) -->
-    <Grid Background="{ThemeResource EreadBgBrush}">
+    <Grid x:Name="ViewportGrid" Background="{ThemeResource EreadBgBrush}">
         <!-- WebView2 for GoldenDict HTML definitions -->
         <WebView2
             x:Name="DictWebView"
@@ -69,7 +70,7 @@
                 Foreground="{ThemeResource EreadTextPrimaryBrush}"
                 HorizontalAlignment="Center" />
             <TextBlock
-                Text="在 PDF 中双击单词或划选点击「查词」，或点击浮动设置按钮手动查词（Ctrl+K）。"
+                Text="在文档或网页中划选查词，或直接在上方输入框输入单词回车查询（Ctrl+K）。"
                 FontSize="12"
                 LineHeight="18"
                 Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -145,6 +146,38 @@
                     NavigateUri="https://developer.microsoft.com/en-us/microsoft-edge/webview2/"
                     HorizontalAlignment="Center" />
             </StackPanel>
+        </Border>
+
+        <!-- Unified Floating 7-Button Highlight Selection Action Card (PDF style) -->
+        <Canvas x:Name="FloatingOverlayCanvas">
+            <controls:SelectionActionCardControl
+                x:Name="SelectionActionCard"
+                Visibility="Collapsed"
+                DictLookupClicked="CardDictLookup_Click"
+                LiteralTranslateClicked="CardLiteralTranslate_Click"
+                WhyTranslateClicked="CardWhyTranslate_Click"
+                ContextTranslateClicked="CardContextTranslate_Click"
+                AiWordDeepClicked="CardAiWordDeep_Click"
+                ReadAloudClicked="CardReadAloud_Click"
+                CopyClicked="CardCopy_Click"
+                DismissClicked="DismissSelectionButton_Click" />
+        </Canvas>
+
+        <!-- Toast Feedback Banner -->
+        <Border
+            x:Name="ToastBanner"
+            Visibility="Collapsed"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            Margin="0,0,0,14"
+            Padding="12,6"
+            CornerRadius="16"
+            Background="{ThemeResource EreadToastBgBrush}"
+            IsHitTestVisible="False">
+            <TextBlock
+                x:Name="ToastBannerText"
+                FontSize="12"
+                Foreground="White" />
         </Border>
     </Grid>
 </UserControl>

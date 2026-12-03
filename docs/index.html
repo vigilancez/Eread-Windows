@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eread — Windows 极简英文精读阅读器｜离线词典 · AI 拆解 · 生词本</title>
+  <meta
+    name="description"
+    content="Eread 是一款面向 Windows 的免费开源英文精读阅读器，在一块屏幕上整合 PDF/EPUB/外刊网页阅读模式、零拷贝离线 MDict 词典、DeepSeek/ChatGPT/Gemini 多 AI 拆解与面向 Anki 的查词历史浮窗。"
+  />
+  <link rel="icon" type="image/png" href="./assets/AppIcon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    // 尽早应用主题，避免深色模式首屏闪烁
+    (function () {
+      try {
+        var q = new URLSearchParams(window.location.search).get("theme");
+        var saved = q || localStorage.getItem("eread-site-theme");
+        if (saved === "dark" || saved === "light") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <!-- Sticky Minimal Navigation -->
+  <header class="navbar" id="top">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Eread 首页">
+        <img class="brand-icon" src="./assets/AppIcon.png" alt="Eread 图标" width="32" height="32" />
+        <span class="brand-name">Eread</span>
+        <span class="version-pill" data-bind="version">v1.2.0</span>
+      </a>
+
+      <nav class="nav-links" aria-label="页面导航">
+        <a href="#scenarios">核心场景</a>
+        <a href="#quickstart">三步上手</a>
+        <a href="#faq">常见问题</a>
+        <a href="#changelog">更新日志</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button
+          type="button"
+          class="icon-btn"
+          id="themeToggleBtn"
+          aria-label="切换明暗主题"
+          title="切换日间 / 护眼深色主题"
+        >
+          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <a
+          href="#"
+          class="btn btn-primary btn-sm"
+          data-config-link="downloadPrimaryUrl"
+          data-link-label="Windows 绿色版主下载"
+        >
+          免费下载
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================== 1. HERO SECTION ==================== -->
+    <section class="hero">
+      <div class="hero-backdrop" aria-hidden="true"></div>
+      <div class="container">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="eyebrow-dot"></span>
+            <span>Windows 极简英文精读工作区 · GPL-3.0 开源免费</span>
+          </div>
+
+          <h1 class="hero-title">
+            在一块屏幕上，完成<span class="accent-text">英文精读</span>、<br class="br-desktop" />离线查词、AI 拆解与生词本积累
+          </h1>
+
+          <p class="hero-subtitle">
+            专为深度英文阅读打造的原生 WinUI 3 桌面工作区。无缝整合 PDF / EPUB / 外刊网页阅读模式、零拷贝离线 MDict 词典、DeepSeek / ChatGPT / Gemini 多 AI 助手与面向 Anki 的查词历史浮窗。
+          </p>
+
+          <div class="hero-cta-group">
+            <a
+              href="#"
+              class="btn btn-primary btn-lg"
+              data-config-link="downloadPrimaryUrl"
+              data-link-label="Windows 绿色版主下载"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>免费下载 Windows 绿色版 <span data-bind="version">v1.2.0</span></span>
+            </a>
+
+            <a
+              href="#"
+              class="btn btn-secondary btn-lg"
+              data-config-link="downloadMirrorUrl"
+              data-link-label="国内高速网盘分流"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                <path d="M2 17l10 5 10-5"></path>
+                <path d="M2 12l10 5 10-5"></path>
+              </svg>
+              <span>国内网盘分流</span>
+            </a>
+          </div>
+
+          <div class="hero-meta">
+            <span>Win10 / 11 64位</span>
+            <span class="meta-sep">·</span>
+            <span>解压即用（无需 .NET）</span>
+            <span class="meta-sep">·</span>
+            <span>完全免费</span>
+            <span class="meta-sep">·</span>
+            <span data-bind="packageSize">约 76.5 MB</span>
+          </div>
+        </div>
+
+        <!-- Hero Real Product Workspace Showcase -->
+        <div class="hero-showcase reveal">
+          <div class="showcase-toolbar">
+            <div class="window-dots" aria-hidden="true">
+              <span class="dot dot-dict"></span>
+              <span class="dot dot-read"></span>
+              <span class="dot dot-ai"></span>
+              <span class="window-label">Eread 实拍 · 独立三栏工作区</span>
+            </div>
+            <div class="showcase-switch" role="tablist" aria-label="主图模式切换">
+              <button type="button" class="switch-pill is-active" data-hero-mode="gif" role="tab" aria-selected="true">
+                <span class="live-dot"></span>实拍动图
+              </button>
+              <button type="button" class="switch-pill" data-hero-mode="png" role="tab" aria-selected="false">
+                高清静帧
+              </button>
+              <button type="button" class="zoom-pill" id="heroZoomBtn" title="点击放大查看全尺寸实拍图">
+                放大预览
+              </button>
+            </div>
+          </div>
+
+          <div class="showcase-frame">
+            <img
+              id="heroMediaImg"
+              src="./assets/media/demo-dict-lookup.gif"
+              data-gif="./assets/media/demo-dict-lookup.gif"
+              data-png="./assets/media/hero-workspace.png"
+              alt="Eread Windows 独立三栏工作区实拍：左栏离线 MDX 词典、中栏 PDF 精读、右栏 AI 助手"
+              width="1542"
+              height="911"
+            />
+          </div>
+
+          <div class="pane-legend">
+            <div class="legend-item">
+              <span class="legend-badge badge-amber">离线词典</span>
+              <span>零拷贝加载多本 <code>.mdx</code>，词形还原 + 语音播放</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-badge badge-blue">文档 / 网页精读</span>
+              <span>PDF / EPUB / 剪贴板 / 外刊网页多标签自动续读</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-badge badge-purple">多 AI 助手</span>
+              <span>DeepSeek / ChatGPT / Gemini 一键切换与持久化登录</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. CORE SCENARIOS ==================== -->
+    <section class="section" id="scenarios">
+      <div class="container">
+        <div class="section-header reveal">
+          <span class="section-kicker">核心场景</span>
+          <h2 class="section-title">围绕真实英文精读流程打磨的每一个细节</h2>
+          <p class="section-desc">
+            拒绝堆砌多余按钮——从打开外刊与学术 PDF，到划词拆解，再到导出 Anki 复习卡片，每一步都顺手、安静、不打断思路。
+          </p>
+        </div>
+
+        <div class="scenarios-stack">
+          <!-- SCENARIO 1: Multi-format & Web Reader Mode (Interactive Web Demo) -->
+          <article class="scenario-card reveal">
+            <div class="scenario-copy">
+              <div class="scenario-num">01 · 多格式与外刊网页</div>
+              <h3 class="scenario-heading">本地文档、剪贴板与网页一键「阅读模式」</h3>
+              <p class="scenario-text">
+                原生渲染 <strong>PDF / EPUB / TXT / Markdown</strong>，复制任意英文段落按 <kbd>Ctrl+Shift+V</kbd> 秒开独立剪贴板精读标签；按 <kbd>Ctrl+L</kbd> 内嵌浏览真实外刊与技术博客（内置 Bing / Google 一键切换）。
+              </p>
+              <ul class="feature-list">
+                <li><strong>一键正文净化</strong>：直接在已渲染 DOM 上抽取正文（支持登录后外刊），自动恢复单击查词与侧滑目录，再点「原网页」瞬间返回。</li>
+                <li><strong>黑夜模式不破坏原网页</strong>：外部网页采用独立浅色隔离，软件全局切黑夜时不会强制反色错乱；进入阅读模式即享纯净护眼深色。</li>
+                <li><strong>防误触网页划词</strong>：原网页单击保留给页面正常操作，双击单词查词、拖选弹菜单、<kbd>Ctrl+点击</kbd> 新标签打开链接。</li>
+              </ul>
+            </div>
+
+            <div class="scenario-visual">
+              <!-- Lightweight Interactive Web Reader Mode Demo -->
+              <div class="mini-app" id="webReaderDemo" data-reader-mode="original" data-app-dark="false">
+                <div class="mini-topbar">
+                  <div class="mini-tabs">
+                    <span class="mini-tab">Ships &amp; Boats.pdf</span>
+                    <span class="mini-tab is-active">Aeon · Essay</span>
+                    <span class="mini-tab">剪贴板 #1</span>
+                  </div>
+                  <button type="button" class="mini-chip" id="demoWebDarkToggle" title="体验软件黑夜模式下的外部网页隔离效果">
+                    软件黑夜: <strong id="demoWebDarkState">关</strong>
+                  </button>
+                </div>
+
+                <div class="mini-addrbar">
+                  <span class="mini-engine">Bing</span>
+                  <div class="mini-url">aeon.co/essays/how-deep-reading-reshapes-thinking</div>
+                  <button type="button" class="mini-reader-btn" id="demoReaderToggle">
+                    阅读模式
+                  </button>
+                </div>
+
+                <div class="mini-web-stage">
+                  <!-- Original Web View (intentionally stays light even when app is dark!) -->
+                  <div class="web-view-original">
+                    <div class="mock-site-nav">
+                      <span>AEON</span>
+                      <span class="mock-nav-links">Essays · Videos · Subscribe</span>
+                    </div>
+                    <div class="mock-site-body">
+                      <div class="mock-article-col">
+                        <div class="mock-ad-banner">广告 / 弹窗订阅条 · 切换右侧「阅读模式」一键净化</div>
+                        <h4>How Deep Reading Reshapes Thinking</h4>
+                        <p>
+                          Slow, attentive reading lets our minds pause on an <mark class="hl-soft">unfamiliar</mark> phrase and connect it with broader context rather than skimming past.
+                        </p>
+                        <p class="mock-p-muted">
+                          Notice how toggling <strong>软件黑夜</strong> above keeps this external webpage clean and uncorrupted — switch to <strong>阅读模式</strong> for dark eye-care typography.
+                        </p>
+                      </div>
+                      <aside class="mock-sidebar">
+                        <div class="mock-side-box">Newsletter</div>
+                        <div class="mock-side-box">Trending</div>
+                      </aside>
+                    </div>
+                  </div>
+
+                  <!-- Purified Reader Mode View (follows app Light/Dark theme!) -->
+                  <div class="web-view-purified">
+                    <div class="purified-meta">
+                      <span class="purified-pill">阅读模式 · 正文已净化</span>
+                      <span class="purified-toc">目录 · 3 节</span>
+                    </div>
+                    <h4>How Deep Reading Reshapes Thinking</h4>
+                    <p>
+                      Slow, attentive reading lets our minds pause on an <span class="clickable-word">unfamiliar</span> phrase and connect it with broader context rather than skimming past.
+                    </p>
+                    <p>
+                      In Reader Mode, ads and sidebars disappear, click-to-lookup is restored automatically, and the typography adapts smoothly to Eread's eye-care dark theme.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="mini-hint-bar">
+                  <span>交互演示：点上方 <strong>「阅读模式」</strong> 与 <strong>「软件黑夜」</strong> 亲自试试隔离效果</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- SCENARIO 2: Unified 7-Key Highlight Menu + Multi-AI (Real GIF + Interactive 7-Key Bar) -->
+          <article class="scenario-card is-reversed reveal">
+            <div class="scenario-copy">
+              <div class="scenario-num">02 · 划词查词与 AI 精解</div>
+              <h3 class="scenario-heading">三栏统一 7 键高亮菜单，离线词典 + 多 AI 协同</h3>
+              <p class="scenario-text">
+                阅读区、离线词典、AI 助手三栏共享完全一致的 7 键高亮菜单。词典释义里遇到生词也能二次划词查词或追问 AI，窄栏自动整洁折排为两行。
+              </p>
+              <ul class="feature-list">
+                <li><strong>高性能离线 MDict 引擎</strong>：直接指向本地目录递归挂载 <code>.mdx</code> / <code>.mdd</code> 及外部 CSS/JS，零拷贝不占双份空间，支持词形还原与 <code>.spx</code> 语音播放。</li>
+                <li><strong>多 AI 无缝切换</strong>：内置 <strong>DeepSeek(默认)</strong>、<strong>ChatGPT</strong>、<strong>Gemini</strong>，本地持久化保存登录态；全部 5 项 AI 提示词模板皆可自定义。</li>
+                <li><strong>专为窄栏优化的「AI 词解」与「朗读」</strong>：紧凑输出音标、语境义（含自动短语识别）、核心意象与例句；「朗读」自动清洗断行后发给 AI，配合 Gemini / ChatGPT 网页自带语音按钮即可听读。</li>
+              </ul>
+            </div>
+
+            <div class="scenario-visual">
+              <div class="media-stack">
+                <div class="media-frame clickable-media" data-lightbox="./assets/media/demo-dict-lookup.gif" data-caption="实拍：离线双 MDX 词典实时联动与词形还原（oars / used / soft / shell）">
+                  <img
+                    src="./assets/media/demo-dict-lookup.gif"
+                    alt="Eread 实拍动图：在三栏工作区中实时切换离线词典释义与 PDF 对应页面"
+                    loading="lazy"
+                    width="1080"
+                    height="638"
+                  />
+                  <span class="media-tag">实拍 GIF · 离线双词典秒查</span>
+                </div>
+
+                <!-- Interactive 7-Key Highlight Menu Preview (1:1 modeled on SelectionActionCardControl.xaml) -->
+                <div class="highlight-demo-card" id="highlightMenuDemo">
+                  <div class="hl-demo-top">
+                    <span class="hl-selected-text">“Paddles and <strong>oars</strong> are long pieces of wood with broad, flat ends.”</span>
+                    <span class="hl-demo-note">点下方 7 键体验动作输出</span>
+                  </div>
+                  <div class="hl-buttons" role="tablist" aria-label="7 键高亮菜单演示">
+                    <button type="button" class="hl-btn hl-btn-amber is-active" data-hl-action="dict">查词</button>
+                    <button type="button" class="hl-btn hl-btn-primary" data-hl-action="literal">直译</button>
+                    <button type="button" class="hl-btn" data-hl-action="why">为什么</button>
+                    <button type="button" class="hl-btn" data-hl-action="context">语境翻译</button>
+                    <button type="button" class="hl-btn hl-btn-soft" data-hl-action="aiword">AI 词解</button>
+                    <button type="button" class="hl-btn" data-hl-action="read">朗读</button>
+                    <button type="button" class="hl-btn" data-hl-action="copy">复制</button>
+                  </div>
+                  <div class="hl-output" id="hlOutputBox"></div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- SCENARIO 3: Geek Efficiency Without Distraction (Real Silent Mode GIF + Dual-Column Box Demo) -->
+          <article class="scenario-card reveal">
+            <div class="scenario-copy">
+              <div class="scenario-num">03 · 极客效率与零打扰</div>
+              <h3 class="scenario-heading">静默精读、双栏框选与鼠标侧键盲操</h3>
+              <p class="scenario-text">
+                精读长文时最怕弹窗挡视线，读双栏论文时最怕选字跨栏。Eread 把重度效率藏进极简交互里，需要时零延迟触发，不需要时彻底隐身。
+              </p>
+              <ul class="feature-list">
+                <li><strong>PDF 双栏矩形框选</strong>：按住 <kbd>Alt + 左键拖选</kbd> 拉出精准矩形选区，攻克学术论文与杂志双栏排版。</li>
+                <li><strong>静默模式 + 自定义鼠标侧键</strong>：点击标题栏切为 <strong>「高亮菜单:关」</strong>，选词不再自动弹窗；在偏好设置中可将任意高亮动作绑定到<strong>自定义快捷键或鼠标侧键（XButton1 / XButton2）</strong>，实现单手盲操，右键选区可随时临时呼出菜单。</li>
+                <li><strong>智能按需多标签与自由重排</strong>：单文档自动隐藏标签栏保持极致视野，多文档/网页/剪贴板自动展开并支持重启全量续读；按住面板标题栏拖动即可互换三栏顺序。</li>
+              </ul>
+            </div>
+
+            <div class="scenario-visual">
+              <div class="media-stack">
+                <div class="media-frame clickable-media" data-lightbox="./assets/media/demo-silent-mode.gif" data-caption="实拍：标题栏一键切换「高亮菜单:关」进入静默阅读模式">
+                  <img
+                    src="./assets/media/demo-silent-mode.gif"
+                    alt="Eread 实拍动图：切换高亮菜单开关进入静默阅读并弹出底部状态提示"
+                    loading="lazy"
+                    width="1080"
+                    height="638"
+                  />
+                  <span class="media-tag">实拍 GIF · 静默阅读模式</span>
+                </div>
+
+                <!-- Lightweight CSS Animated Dual-Column Box Selection & Side-Button Strip -->
+                <div class="geek-strip">
+                  <div class="dualcol-mini" aria-label="PDF 双栏 Alt+左键矩形框选动效示意">
+                    <div class="dualcol-head">
+                      <span class="dualcol-badge">Alt + 左键拖选</span>
+                      <span>双栏论文精准框选 · 不串栏</span>
+                    </div>
+                    <div class="dualcol-pages">
+                      <div class="dualcol-col">
+                        <span class="line w90"></span>
+                        <span class="line w100 is-target"></span>
+                        <span class="line w85 is-target"></span>
+                        <span class="line w95 is-target"></span>
+                        <span class="line w70"></span>
+                        <div class="box-marquee" aria-hidden="true"></div>
+                      </div>
+                      <div class="dualcol-col">
+                        <span class="line w95"></span>
+                        <span class="line w80"></span>
+                        <span class="line w100"></span>
+                        <span class="line w90"></span>
+                        <span class="line w65"></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="sidebtn-mini">
+                    <div class="sidebtn-title">快捷键 &amp; 鼠标侧键完全可自定义</div>
+                    <div class="sidebtn-pills">
+                      <span class="kbd-pill"><strong>侧键 1</strong> → 查词</span>
+                      <span class="kbd-pill"><strong>侧键 2</strong> → AI 词解</span>
+                      <span class="kbd-pill"><strong>右键选区</strong> → 临时呼出菜单</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- SCENARIO 4: Anki Lookup History Floating Window (Real 740px GIF + Export Preview) -->
+          <article class="scenario-card is-reversed reveal">
+            <div class="scenario-copy">
+              <div class="scenario-num">04 · 生词沉淀与 Anki 联动</div>
+              <h3 class="scenario-heading">面向 Anki 的查词历史浮窗，自动带原句与出处</h3>
+              <p class="scenario-text">
+                查完就忘是英文精读最大的损耗。按 <kbd>Ctrl+H</kbd> 或点击词典标题栏历史按钮呼出独立置顶浮窗，自动记忆窗口位置与大小，把每一次查词变成可直接复习的语境卡片。
+              </p>
+              <ul class="feature-list">
+                <li><strong>自动记录首次整段原句与出处</strong>：按词典标准词头去重统计查词频次与 PDF 页码，同时完整保留首次查词的整段上下文与来源（书名 / 章节 / 页码 / 网页 / 剪贴板），支持默认 2 行折叠、点击原地展开全文。</li>
+                <li><strong>高频生词一眼筛选</strong>：支持按词头、来源、上下文与页码即时检索，一键按「查词次数」排序或筛选 <code>≥2次 / ≥3次</code> 顽固生词。</li>
+                <li><strong>一键导出 CSV / Markdown / JSON</strong>：导出文件完整包含 <code>word</code>、<code>count</code>、<code>source</code>、<code>context</code>，可直接导入 Anki 或喂给 AI 批量制卡。</li>
+              </ul>
+            </div>
+
+            <div class="scenario-visual">
+              <div class="anki-visual-grid">
+                <div class="media-frame media-frame-portrait clickable-media" data-lightbox="./assets/media/demo-anki-history.gif" data-caption="实拍：查词历史独立浮窗 — 展开整段原句、按频次排序与筛选高频生词">
+                  <img
+                    src="./assets/media/demo-anki-history.gif"
+                    alt="Eread 实拍动图：查词历史独立浮窗展开全文、按查词次数排序和筛选高频生词"
+                    loading="lazy"
+                    width="700"
+                    height="814"
+                  />
+                  <span class="media-tag">实拍 GIF · 独立置顶浮窗</span>
+                </div>
+
+                <!-- Export Format Live Preview -->
+                <div class="export-preview-card">
+                  <div class="export-tabs" role="tablist" aria-label="导出格式预览">
+                    <button type="button" class="export-tab is-active" data-export-fmt="csv">CSV（Anki）</button>
+                    <button type="button" class="export-tab" data-export-fmt="md">Markdown</button>
+                    <button type="button" class="export-tab" data-export-fmt="json">JSON</button>
+                  </div>
+                  <pre class="export-code" id="exportCodePreview"></pre>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 3-STEP ONBOARDING & PITFALL CARDS ==================== -->
+    <section class="section section-alt" id="quickstart">
+      <div class="container">
+        <div class="section-header reveal">
+          <span class="section-kicker">3 步上手 &amp; 新手避坑</span>
+          <h2 class="section-title">首次运行看这三张卡片，1 分钟顺滑开读</h2>
+          <p class="section-desc">
+            绿色自包含版本免安装、不写注册表，避开压缩包直开与系统安全提示这两个常见小坑即可秒用。
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <!-- Step 1: Extract Fully -->
+          <div class="step-card reveal">
+            <div class="step-badge">STEP 01</div>
+            <h3 class="step-title">完整解压，再双击根目录 Eread.exe</h3>
+            <div class="step-visual zip-diagram" aria-hidden="true">
+              <div class="zip-node">
+                <span class="zip-icon">ZIP</span>
+                <span data-bind="packageName">Eread-v1.2.0-win-x64.zip</span>
+              </div>
+              <div class="zip-arrow">↓ 右键「全部解压缩」到独立文件夹</div>
+              <div class="folder-tree">
+                <div class="tree-row is-primary">
+                  <span class="tree-dot"></span>
+                  <strong>Eread.exe</strong>
+                  <span class="tree-tag">双击启动</span>
+                </div>
+                <div class="tree-row">
+                  <span class="tree-dot muted"></span>
+                  <span>app/</span>
+                  <span class="tree-note">程序依赖目录（保持同级）</span>
+                </div>
+              </div>
+            </div>
+            <div class="pitfall-box pitfall-warn">
+              <strong>避坑提醒：</strong>请勿在 WinRAR / 7-Zip / 360 压缩软件预览窗口中直接双击运行，否则会因找不到同级 <code>app/</code> 目录导致无法启动。如需桌面图标，请对 <code>Eread.exe</code> 右键「创建快捷方式」。
+            </div>
+          </div>
+
+          <!-- Step 2: SmartScreen Blue Dialog -->
+          <div class="step-card reveal">
+            <div class="step-badge">STEP 02</div>
+            <h3 class="step-title">遇到 Windows 蓝色安全提示怎么点？</h3>
+            <div class="step-visual smartscreen-mock" aria-label="Windows SmartScreen 蓝色提示放行示意图">
+              <div class="ss-title">Windows 已保护你的电脑</div>
+              <div class="ss-body">
+                Microsoft Defender SmartScreen 阻止了无法识别的应用启动。
+              </div>
+              <div class="ss-link-row">
+                <span class="ss-more"><u>更多信息</u></span>
+                <span class="ss-step-tag">① 先点这里</span>
+              </div>
+              <div class="ss-actions">
+                <span class="ss-btn-run">仍要运行</span>
+                <span class="ss-step-tag">② 再点这里</span>
+                <span class="ss-btn-cancel">不运行</span>
+              </div>
+            </div>
+            <div class="pitfall-box pitfall-info">
+              <strong>原因说明：</strong>Eread 是免费开源的独立项目（GPL-3.0），暂未购买商业代码签名证书，新版本首次运行时 Windows 会弹出蓝色 SmartScreen 提示。按上图依次点击<strong>「更多信息」→「仍要运行」</strong>即可，后续启动不再拦截。
+            </div>
+          </div>
+
+          <!-- Step 3: DeepSeek Ready + Zero-Copy MDX -->
+          <div class="step-card reveal">
+            <div class="step-badge">STEP 03</div>
+            <h3 class="step-title">免词典直接用 AI，或零拷贝挂本地词典</h3>
+            <div class="step-visual quick-modes">
+              <div class="mode-row">
+                <span class="mode-icon mode-ai">AI</span>
+                <div>
+                  <strong>不装词典也能立刻精读</strong>
+                  <p>新用户默认内置 <strong>DeepSeek（国内可直连）</strong>，登录后即可划词直译、语境翻译与 AI 词解。</p>
+                </div>
+              </div>
+              <div class="mode-row">
+                <span class="mode-icon mode-dict">MDX</span>
+                <div>
+                  <strong>本地词典零拷贝即指即用</strong>
+                  <p>按 <kbd>Ctrl+,</kbd> 打开控制中心 → <strong>词典管理</strong>，直接选择你存放 <code>.mdx</code> 的本地目录，不复制文件、不占双倍硬盘。</p>
+                </div>
+              </div>
+            </div>
+            <div class="pitfall-box pitfall-tip">
+              <strong>小贴士：</strong>软件内置完整中文图文手册，随时可在<strong>偏好设置 → 查看手册</strong>中查阅所有进阶功能与自定义设置。
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. FAQ + CHANGELOG + FEEDBACK ==================== -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="bottom-grid">
+          <!-- Left: Compact FAQ Accordion -->
+          <div class="faq-column reveal">
+            <div class="column-head">
+              <span class="section-kicker">常见问题</span>
+              <h2 class="column-title">精简 FAQ</h2>
+            </div>
+
+            <div class="faq-list">
+              <details class="faq-item" open>
+                <summary>开启黑夜模式后，为什么外部网页没有变暗？PDF 怎么调成深色？</summary>
+                <div class="faq-answer">
+                  外部网页样式各异，强行反色常导致排版错乱或字迹不清，因此 Eread 刻意为外部网页保留原貌，仅对软件界面、内置起始页与<strong>「阅读模式」</strong>应用深色。想要深色精读外刊，点击地址栏「阅读模式」即可；PDF 纸面深灰护眼反色（保留彩色图片色相）可在悬浮控制中心（<kbd>Ctrl+,</kbd>）或偏好设置中独立开关。
+                </div>
+              </details>
+
+              <details class="faq-item">
+                <summary>为什么「朗读」按钮在 Gemini / ChatGPT 中体验更好？</summary>
+                <div class="faq-answer">
+                  「朗读」会自动清洗断行与非英文杂质后发送给 AI 生成整洁朗读稿。发送后你可以直接点击 <strong>Gemini</strong> 或 <strong>ChatGPT</strong> 回复下方的网页自带语音按钮收听自然真人感发音；DeepSeek 网页端暂不自带 TTS 播放按钮，但同样可生成干净朗读文本。
+                </div>
+              </details>
+
+              <details class="faq-item">
+                <summary>无法打开 ChatGPT / Gemini，或老版 Win10 提示缺少 WebView2 怎么办？</summary>
+                <div class="faq-answer">
+                  新用户默认启用国内可直连的 DeepSeek；如需使用 ChatGPT 或 Gemini，请确认当前网络环境可正常访问对应官网并在面板内登录（登录态自动保存在本机）。若老版本 Windows 10 提示缺失 WebView2，请前往
+                  <a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/" target="_blank" rel="noopener noreferrer" data-config-link="webview2Url" data-link-label="Microsoft Edge WebView2 官网">Microsoft Edge WebView2 官网</a>
+                  安装 Evergreen Runtime 后重启软件。
+                </div>
+              </details>
+
+              <details class="faq-item">
+                <summary>如何用鼠标侧键实现「单手静默精读」？快捷键能改吗？</summary>
+                <div class="faq-answer">
+                  点击阅读区标题栏将「高亮菜单」切为<strong>「高亮菜单:关」</strong>，选词不再自动弹窗挡视线；再到<strong>偏好设置 → 高亮菜单快捷键</strong>中将最常用动作（如查词、AI 词解、语境翻译）自由修改为顺手的组合键或鼠标侧键（<code>XButton1</code> / <code>XButton2</code>），划选后轻按侧键即可触发，右键选区随时临时呼出完整菜单。
+                </div>
+              </details>
+
+              <details class="faq-item">
+                <summary>哪里获取合法的免费英文精读材料与离线词典？我的数据安全吗？</summary>
+                <div class="faq-answer">
+                  软件不内置任何受版权保护的出版物或商业词典。你可直接通过内置网页起始页阅读 Project Gutenberg、Wikipedia、NPR、VOA、Aeon、Hacker News 等开放站点，或导入个人合法获取的 PDF/EPUB 与开源 <code>.mdx</code> 词典。所有配置、多标签进度、查词历史与登录态均保存在本机 <code>%LocalAppData%\Eread\</code>，软件<strong>不会向任何第三方遥测服务器上传你的文件或记录</strong>。
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- Right: Changelog + Privacy + Community & Feedback -->
+          <div class="side-column" id="changelog">
+            <div class="info-card reveal">
+              <div class="info-card-head">
+                <div>
+                  <span class="section-kicker">更新日志</span>
+                  <h3 class="info-card-title">最新版本 <span data-bind="version">v1.2.0</span></h3>
+                </div>
+                <span class="tag-pill">Win10/11 x64</span>
+              </div>
+              <ul class="changelog-list">
+                <li><strong>内嵌网页精读 &amp; 一键阅读模式</strong>：<kbd>Ctrl+L</kbd> 直连外刊与 Bing/Google，支持 DOM 正文净化排版与外部网页黑夜隔离。</li>
+                <li><strong>智能按需多标签与全量续读</strong>：多文档 / 网页 / 剪贴板零延迟切换，重启后完整恢复所有标签与阅读进度。</li>
+                <li><strong>三栏统一 7 键高亮菜单 &amp; 词典顶部搜索栏</strong>：阅读区、词典与 AI 栏样式功能完全一致，全局同步「高亮菜单:开/关」静默控制；词典顶部常驻手动查词栏（<kbd>Ctrl+K</kbd> 直达聚焦）。</li>
+                <li><strong>查词历史上下文升级</strong>：自动记下首次整段原句与来源出处，支持原地展开全文与 CSV / Markdown / JSON 全量导出。</li>
+                <li><strong>多 AI 发送稳定性优化</strong>：修复 ChatGPT 草稿残留、多行提示词截断及 Gemini 自动提交稳定性。</li>
+              </ul>
+            </div>
+
+            <div class="info-card feedback-card reveal">
+              <span class="section-kicker">社区与反馈</span>
+              <h3 class="info-card-title">催更、交流或提交 Bug 建议</h3>
+              <p class="feedback-desc">
+                如果 Eread 帮到了你的英文精读，欢迎关注作者主页获取更新动态，或通过反馈表单直接告诉我你的使用痛点与想要的新功能。
+              </p>
+              <div class="social-grid">
+                <a href="#" class="social-btn" data-config-link="bilibiliUrl" data-link-label="B 站作者主页">
+                  <span class="social-badge badge-bili">B站</span>
+                  <span>B 站主页 &amp; 演示视频</span>
+                </a>
+                <a href="#" class="social-btn" data-config-link="xiaohongshuUrl" data-link-label="小红书作者主页">
+                  <span class="social-badge badge-xhs">小红书</span>
+                  <span>小红书图文更新</span>
+                </a>
+                <a href="#" class="social-btn" data-config-link="feedbackFormUrl" data-link-label="Bug 与功能建议反馈表单">
+                  <span class="social-badge badge-form">反馈</span>
+                  <span>提交 Bug / 功能建议</span>
+                </a>
+                <a href="#" class="social-btn" data-config-link="githubUrl" data-link-label="GitHub 开源仓库">
+                  <span class="social-badge badge-gh">开源</span>
+                  <span>GitHub 源码与 Releases</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Final Download Banner -->
+    <section class="cta-banner">
+      <div class="container">
+        <div class="cta-box reveal">
+          <div class="cta-text">
+            <h2>准备好更专注地读完下一本英文原著了吗？</h2>
+            <p>绿色免安装 · 本地数据自主掌控 · 完全免费开源</p>
+          </div>
+          <div class="cta-actions">
+            <a
+              href="#"
+              class="btn btn-primary btn-lg"
+              data-config-link="downloadPrimaryUrl"
+              data-link-label="Windows 绿色版主下载"
+            >
+              免费下载 Windows 绿色版 <span data-bind="version">v1.2.0</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/AppIcon.png" alt="" width="22" height="22" aria-hidden="true" />
+        <span><strong>Eread</strong> · Windows 英文精读阅读器</span>
+      </div>
+      <div class="footer-meta">
+        <span>基于 GPL-3.0 协议开源</span>
+        <span class="meta-sep">·</span>
+        <span>基于 WinUI 3 / PDFium / WebView2 构建</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Full-size Media Lightbox Modal -->
+  <div class="lightbox" id="mediaLightbox" hidden role="dialog" aria-modal="true" aria-label="实拍画面大图预览">
+    <div class="lightbox-backdrop" data-close-lightbox></div>
+    <div class="lightbox-content">
+      <button type="button" class="lightbox-close" data-close-lightbox aria-label="关闭大图预览">×</button>
+      <img id="lightboxImg" src="" alt="Eread 实拍放大预览" />
+      <div class="lightbox-caption" id="lightboxCaption"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification (for unconfigured link placeholders or copy feedback) -->
+  <div class="toast" id="siteToast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./site-config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

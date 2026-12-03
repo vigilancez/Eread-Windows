@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -25,8 +26,12 @@ namespace EreadWindows.Views;
 
 public sealed record LookupHistoryPageChip(int PageNumber, string Label);
 
-public sealed class LookupHistoryItemViewModel
+public sealed class LookupHistoryItemViewModel : INotifyPropertyChanged
 {
+    private bool _isContextExpanded;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
     public required string Word { get; init; }
     public required int Count { get; init; }
     public required string CountBadgeText { get; init; }
@@ -34,7 +39,28 @@ public sealed class LookupHistoryItemViewModel
     public required SolidColorBrush CountBadgeFg { get; init; }
     public required string FirstLookedUpText { get; init; }
     public required IReadOnlyList<LookupHistoryPageChip> PageChips { get; init; }
+    public string SourceText { get; init; } = string.Empty;
+    public string ContextText { get; init; } = string.Empty;
+
+    public bool IsContextExpanded
+    {
+        get => _isContextExpanded;
+        set
+        {
+            if (_isContextExpanded == value) return;
+            _isContextExpanded = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsContextExpanded)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ContextMaxLines)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ContextToggleText)));
+        }
+    }
+
     public Visibility PagesVisibility => PageChips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility SourceVisibility => !string.IsNullOrWhiteSpace(SourceText) ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ContextVisibility => !string.IsNullOrWhiteSpace(ContextText) ? Visibility.Visible : Visibility.Collapsed;
+    public int ContextMaxLines => _isContextExpanded ? 0 : 2;
+    public string ContextToggleText => _isContextExpanded ? "收起" : "展开全文";
+    public Visibility ToggleHintVisibility => ContextText.Length > 85 ? Visibility.Visible : Visibility.Collapsed;
 }
 
 /// <summary>
@@ -73,6 +99,7 @@ public sealed partial class LookupHistoryWindow : Window
     private LookupHistorySortOrder _sortOrder = LookupHistorySortOrder.FirstLookedUpDescending;
     private int _minCount = 1;
     private List<LookupHistoryEntry> _currentFilteredHistory = new();
+    private readonly HashSet<string> _expandedContextWords = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _toastCts;
 
     public event Action<string>? WordLookupRequested;
@@ -388,7 +415,10 @@ public sealed partial class LookupHistoryWindow : Window
                 CountBadgeBg = highFreq ? highBg : normalBg,
                 CountBadgeFg = highFreq ? highFg : normalFg,
                 FirstLookedUpText = entry.FirstLookedUpAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
-                PageChips = chips
+                PageChips = chips,
+                SourceText = entry.Source ?? string.Empty,
+                ContextText = entry.Context ?? string.Empty,
+                IsContextExpanded = _expandedContextWords.Contains(entry.Word)
             });
         }
 
@@ -648,6 +678,23 @@ public sealed partial class LookupHistoryWindow : Window
         _minCount = 3;
         UpdateFilterButtonStyles();
         RefreshHistoryView();
+    }
+
+    private void HistoryContextToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is LookupHistoryItemViewModel item)
+        {
+            bool next = !item.IsContextExpanded;
+            item.IsContextExpanded = next;
+            if (next)
+            {
+                _expandedContextWords.Add(item.Word);
+            }
+            else
+            {
+                _expandedContextWords.Remove(item.Word);
+            }
+        }
     }
 
     private void HistoryWordButton_Click(object sender, RoutedEventArgs e)

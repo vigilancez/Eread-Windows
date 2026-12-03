@@ -28,7 +28,7 @@
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource EreadTextPrimaryBrush}" />
                     <TextBlock
-                        Text="① 打开 PDF：点击主界面按钮、按 Ctrl+O，或直接把本地 .pdf 文件拖进窗口即可阅读（自动记住上次页码与缩放比例）。&#x0a;② 添加离线词典：点击右侧悬浮圆球（或按 Ctrl+,）进入「词典管理」，选择存放 .mdx 词典的本地文件夹即可零拷贝加载。&#x0a;③ 登录 AI 助手：在 AI 面板顶部的下拉菜单选择 DeepSeek、ChatGPT 或 Gemini（新用户默认 DeepSeek，登录状态会自动本地保存）。"
+                        Text="① 打开文档、网页或剪贴板：点击主界面按钮、按 Ctrl+O 或直接拖入 .pdf / .epub / .txt / .md 文件即可阅读；按 Ctrl+L 打开内嵌「网页精读」标签；复制英文后按 Ctrl+Shift+V 一键新建「剪贴板精读」标签。&#x0a;② 添加离线词典：点击右侧悬浮控制球（或按 Ctrl+,）进入「词典管理」，选择存放 .mdx 词典的本地文件夹即可零拷贝加载。&#x0a;③ 登录 AI 助手：在 AI 面板顶部下拉菜单或悬浮控制中心选择 DeepSeek、ChatGPT 或 Gemini（新用户默认 DeepSeek，登录状态会自动保存在本地）。"
                         FontSize="12.5"
                         LineHeight="20"
                         Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -36,7 +36,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- 2. PDF Reading & Selection -->
+            <!-- 2. Multi-Format Reading, Smart Tabs & Eye-Care Themes -->
             <Border
                 Background="{ThemeResource EreadBgBrush}"
                 BorderBrush="{ThemeResource EreadBorderBrush}"
@@ -45,12 +45,12 @@
                 Padding="14,12">
                 <StackPanel Spacing="6">
                     <TextBlock
-                        Text="2. PDF 精读、划词与双栏框选"
+                        Text="2. 多格式精读、智能多标签与护眼主题"
                         FontSize="14"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource EreadTextPrimaryBrush}" />
                     <TextBlock
-                        Text="• 单词查词：单击单词高亮选中，双击（可在设置改为“再次单击”）立即在离线词典中查词并自动发音。&#x0a;• 长句划选：按住左键拖选段落，松手弹出动作卡片，可一键触发「查词 / 直译 / 为什么 / 语境翻译 / AI 词解 / 复制」。&#x0a;• 双栏论文防串栏：按住 Alt 键 + 鼠标左键拖出矩形区域，可精准框选双栏 PDF 的单侧文本。&#x0a;• 缩放与深色护眼：Ctrl + 鼠标滚轮平滑缩放（50%–300%）；可在设置中单独开关「PDF 页面深色护眼反色」。"
+                        Text="• 多格式本地文档：支持 PDF（含 Alt+左键拖选双栏矩形框选）、EPUB（支持侧滑「目录」）、TXT、Markdown 与剪贴板多标签精读。&#x0a;• 智能多标签与进度记忆：仅打开 1 个文档时自动隐藏标签栏保持极简；打开 2 个及以上标签（含网页与剪贴板）时自动展开，支持 Ctrl+Tab / Ctrl+Shift+Tab 切换与 Ctrl+W 关闭，重启后全量恢复所有未关闭标签及各自阅读进度。&#x0a;• 独立护眼主题：全局黑夜模式（Ctrl+Shift+D）自动适配软件界面、内置起始页与阅读模式，但不会反色破坏外部网页原貌；PDF 纸面深灰护眼反色（保留彩色图片）可在控制中心或偏好设置中独立开关。"
                         FontSize="12.5"
                         LineHeight="20"
                         Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -58,7 +58,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- 3. Offline MDict Dictionary & Lookup History -->
+            <!-- 3. Embedded Web Reader & Reader Mode -->
             <Border
                 Background="{ThemeResource EreadBgBrush}"
                 BorderBrush="{ThemeResource EreadBorderBrush}"
@@ -67,12 +67,12 @@
                 Padding="14,12">
                 <StackPanel Spacing="6">
                     <TextBlock
-                        Text="3. 离线 MDict 词典与查词历史"
+                        Text="3. 网页精读与一键「阅读模式」（Ctrl+L）"
                         FontSize="14"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource EreadTextPrimaryBrush}" />
                     <TextBlock
-                        Text="• 词典格式支持：递归扫描选定目录中的 .mdx、.mdd 及同名外部 .css / .js / .ini；支持 .spx 音频实时转码播放。&#x0a;• 优先级排序：在「词典管理」中可勾选启用/禁用单本词典，或上下调整查词显示顺序。&#x0a;• 词典内二次划词：在词典释义页面里选中任意生词，同样支持继续查词或发送给 AI 深度解析。&#x0a;• 查词历史浮窗（Ctrl+H）：自动去重统计查询频次与首次查词时间，支持筛选排序并一键导出 JSON / CSV / Markdown（方便导入 Anki 制卡）；浮窗会自动记忆你调整后的位置和大小。"
+                        Text="• 极简浏览与搜索：内置英文精读起始页与 34px 极简地址栏，支持 Bing / Google 一键切换，可直接登录并精读外刊与技术博客。&#x0a;• 防误触划词交互：真实网页中单击留给网页本身正常操作，双击英文单词查词、拖选弹出高亮菜单，Ctrl+点击链接可在新网页标签打开。&#x0a;• 一键正文净化：点击地址栏「阅读模式」，在已渲染页面上直接抽取正文并切换为纯净明暗排版，自动恢复单击选词并生成标题目录；再点「原网页」瞬间返回。"
                         FontSize="12.5"
                         LineHeight="20"
                         Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -80,7 +80,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- 4. Multi-AI, Layout & Mouse Side Buttons -->
+            <!-- 4. Unified Highlight Menu, Multi-AI & Workspace Layout -->
             <Border
                 Background="{ThemeResource EreadBgBrush}"
                 BorderBrush="{ThemeResource EreadBorderBrush}"
@@ -89,12 +89,12 @@
                 Padding="14,12">
                 <StackPanel Spacing="6">
                     <TextBlock
-                        Text="4. 多 AI 助手、三栏布局与鼠标侧键映射"
+                        Text="4. 三栏统一高亮菜单、多 AI 协作与自定义布局"
                         FontSize="14"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource EreadTextPrimaryBrush}" />
                     <TextBlock
-                        Text="• 切换 AI 助手：在 AI 面板标题栏下拉框或悬浮控制中心中随时切换 DeepSeek / ChatGPT / Gemini。&#x0a;• Gemini 精简模式：在设置中开启后，可自动隐藏 Gemini 网页顶部栏与大输入框以扩大阅读视野（仅对 Gemini 生效）。&#x0a;• 独立三栏 / 合并标签（Ctrl+3）：支持两栏（右侧词典与 AI 标签切换）或三栏同时独立显示；三栏模式下可按住任意面板标题栏左右拖动交换位置。&#x0a;• 鼠标侧键快捷操作：在「偏好设置 → PDF 划词二级菜单快捷键」中，点击任意按钮后按下键盘按键、组合键或鼠标侧键即可绑定，划词后直接按侧键就能触发直译或查词。"
+                        Text="• 三栏统一 7 键高亮菜单：阅读区、离线词典与 AI 助手三栏共享同风格 7 键菜单（查词 / 直译 / 为什么 / 语境翻译 / AI 词解 / 朗读 / 复制），默认快捷键 Alt+1~Alt+6 与 Ctrl+C；快捷键与鼠标侧键严格按当前焦点栏位生效。&#x0a;• 全局静默开关：阅读区标题栏「高亮菜单:开/关」全局联动三栏自动弹出；关闭后阅读不被弹窗遮挡，三栏右键选区均可随时临时呼出。&#x0a;• AI 词解、朗读与自定义模板：「AI 词解」提供紧凑结构化讲解；「朗读（Alt+6）」输出干净纯英文稿，便于点击 Gemini / ChatGPT 网页自带语音按钮收听；可在「偏好设置 → AI 提示词模板」中自定义全部 5 项模板（支持 {word}、{text}、{context}）。&#x0a;• 三栏重排与鼠标侧键：按 Ctrl+3 切换独立三栏 / 合并标签，拖动任意面板标题栏即可交换位置；在「偏好设置 → 高亮菜单快捷键」中可将动作绑定到键盘组合键或鼠标侧键（XButton1 / XButton2）。"
                         FontSize="12.5"
                         LineHeight="20"
                         Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -102,7 +102,29 @@
                 </StackPanel>
             </Border>
 
-            <!-- 5. Global Shortcuts Table -->
+            <!-- 5. Offline MDict Dictionary & Lookup History -->
+            <Border
+                Background="{ThemeResource EreadBgBrush}"
+                BorderBrush="{ThemeResource EreadBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,12">
+                <StackPanel Spacing="6">
+                    <TextBlock
+                        Text="5. 离线 MDict 词典与查词历史（Anki 导出）"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource EreadTextPrimaryBrush}" />
+                    <TextBlock
+                        Text="• 零拷贝词典引擎：递归扫描本地目录中的 .mdx、.mdd 及同名外部 .css / .js / .ini，支持 .spx 音频实时转码播放、词形还原、单本启用开关与优先级排序。&#x0a;• 查词历史浮窗（Ctrl+H）：独立置顶浮窗自动记忆位置和大小，按标准词头去重统计查询频次、PDF 页码（仅 PDF 查词记录）、首次查词时间，并自动保留首次查词时的整段上下文与来源出处（默认 2 行折叠，点击原地展开全文）。&#x0a;• 筛选与导出：支持按词头、来源、上下文与页码检索，一键复制或导出为 JSON / CSV / Markdown，方便对接 Anki 制卡复习。"
+                        FontSize="12.5"
+                        LineHeight="20"
+                        Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 6. Global Shortcuts Reference -->
             <Border
                 Background="{ThemeResource EreadBgBrush}"
                 BorderBrush="{ThemeResource EreadBorderBrush}"
@@ -111,7 +133,7 @@
                 Padding="14,12">
                 <StackPanel Spacing="8">
                     <TextBlock
-                        Text="5. 常用全局快捷键速查"
+                        Text="6. 常用全局快捷键速查"
                         FontSize="14"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource EreadTextPrimaryBrush}" />
@@ -122,14 +144,14 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock
                             Grid.Column="0"
-                            Text="Ctrl + , ：打开/收起悬浮控制中心&#x0a;Ctrl + O ：打开本地 PDF 文档&#x0a;Ctrl + G ：跳转到指定页码&#x0a;Ctrl + K ：手动搜索离线词典&#x0a;Ctrl + H ：打开/隐藏查词历史浮窗&#x0a;Esc ：清除 PDF 当前选区"
+                            Text="Ctrl + , ：打开 / 收起悬浮控制中心&#x0a;Ctrl + O ：打开本地文档&#x0a;Ctrl + L ：网页精读 / 聚焦地址栏&#x0a;Ctrl + Shift + V ：剪贴板精读（新建标签）&#x0a;Ctrl + Tab ：切换阅读标签&#x0a;Ctrl + W ：关闭当前阅读标签&#x0a;Ctrl + G ：跳转到指定页码 / 章节&#x0a;Ctrl + K ：手动搜索离线词典"
                             FontSize="12"
                             LineHeight="20"
                             Foreground="{ThemeResource EreadTextSecondaryBrush}"
                             TextWrapping="Wrap" />
                         <TextBlock
                             Grid.Column="1"
-                            Text="Ctrl + 1 ：切换到离线词典&#x0a;Ctrl + 2 ：切换到 AI 助手&#x0a;Ctrl + 3 ：切换独立三栏 / 合并标签&#x0a;Ctrl + Shift + D ：切换黑夜模式&#x0a;F11 ：进入 / 退出全屏阅读&#x0a;Alt + 左键拖选 ：双栏矩形框选"
+                            Text="Ctrl + H ：打开 / 隐藏查词历史浮窗&#x0a;Ctrl + 1 / 2 ：切换离线词典 / AI 助手&#x0a;Ctrl + 3 ：切换独立三栏 / 合并标签&#x0a;Ctrl + Shift + D ：切换全局黑夜模式&#x0a;F11 ：进入 / 退出全屏阅读&#x0a;Ctrl + 滚轮 ：缩放当前面板内容&#x0a;Alt + 左键拖选 ：PDF 双栏矩形框选&#x0a;右键选区 / Esc ：呼出高亮菜单 / 清除选区"
                             FontSize="12"
                             LineHeight="20"
                             Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -138,9 +160,9 @@
                 </StackPanel>
             </Border>
 
-            <!-- 6. Privacy & Data Path -->
+            <!-- Privacy & Local Data Note -->
             <TextBlock
-                Text="提示：所有配置、查词记录、WebView2 登录缓存与崩溃日志均保存在本机 %LocalAppData%\Eread 目录中，软件不会主动向任何第三方服务器上传你的本地文件或查词记录。"
+                Text="提示：所有配置、多标签进度、剪贴板缓存、查词记录、WebView2 登录缓存与崩溃日志均保存在本机 %LocalAppData%\Eread 目录中，软件不会主动向任何第三方服务器上传你的本地文件或查词记录。"
                 FontSize="11.5"
                 LineHeight="18"
                 Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -148,4 +170,3 @@
         </StackPanel>
     </ScrollViewer>
 </ContentDialog>
-

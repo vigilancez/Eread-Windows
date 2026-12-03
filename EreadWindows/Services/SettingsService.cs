@@ -17,6 +17,7 @@ public sealed class SettingsService
     private CancellationTokenSource? _saveDebounceCts;
 
     public AppSettings Current { get; private set; } = new();
+    public string SettingsDirectory => Path.GetDirectoryName(_settingsPath) ?? AppContext.BaseDirectory;
 
     public SettingsService(string settingsPath)
     {
@@ -149,6 +150,16 @@ public sealed class SettingsService
         s.ThreePaneGeminiWeight = geminiW;
         s.LastPdfPageIndex = Math.Max(0, s.LastPdfPageIndex);
         s.PdfZoomFactor = Math.Clamp(s.PdfZoomFactor, 0.50, 3.00);
+        s.LastReflowableChapterIndex = Math.Max(0, s.LastReflowableChapterIndex);
+        s.LastReflowableScrollRatio = Math.Clamp(s.LastReflowableScrollRatio, 0.0, 1.0);
+        s.ReflowableZoomPercent = Math.Clamp(s.ReflowableZoomPercent, 60, 220);
+        s.OpenTabs ??= new List<EreadWindows.Core.Documents.PersistedReaderTab>();
+        foreach (var tab in s.OpenTabs)
+        {
+            if (tab is null) continue;
+            tab.PositionIndex = Math.Max(0, tab.PositionIndex);
+            tab.ScrollRatio = Math.Clamp(tab.ScrollRatio, 0.0, 1.0);
+        }
         s.DictionaryZoomPercent = Math.Clamp(s.DictionaryZoomPercent, 50, 150);
         s.GeminiZoomPercent = Math.Clamp(s.GeminiZoomPercent, 50, 150);
         s.SelectedAiProvider = AiProviderCatalog.Normalize(s.SelectedAiProvider);
@@ -159,6 +170,8 @@ public sealed class SettingsService
         s.DictionaryOrder = NormalizeIdOrder(s.DictionaryOrder);
         s.PdfActionShortcuts ??= new PdfActionShortcutSettings();
         s.PdfActionShortcuts.Normalize();
+        s.AiPrompts ??= new AiPromptSettings();
+        s.AiPrompts.Normalize();
     }
 
     private static List<string> NormalizeIdOrder(List<string>? raw)

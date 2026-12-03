@@ -1,4 +1,5 @@
 using EreadWindows.Core.Ai;
+using EreadWindows.Core.Documents;
 using EreadWindows.Core.Models;
 using EreadWindows.Core.Pdf;
 using EreadWindows.Services;
@@ -50,25 +51,33 @@ public sealed partial class PdfReaderPane : UserControl
     public bool HasDocument => _pageViews.Count > 0;
     public bool HasActiveSelection => _activeSelection is not null;
     public bool PdfDarkMode => _pdfDarkMode;
+    public bool AutoShowSelectionMenu { get; private set; } = true;
 
     public event Action? OpenFileRequested;
+    public event Action? OpenClipboardRequested;
+    public event Action? OpenWebRequested;
+    public event Action<string>? FileDropped;
     public event Action<PdfOpenResult>? DocumentOpened;
     public event Action<int>? VisiblePageChanged;
     public event Action<double>? ZoomChanged;
     public event Action<bool>? PdfDarkModeChanged;
-    public event Action<string, int>? DictLookupRequested;
+    public event Action<string, int, string>? DictLookupRequested;
     public event Action<string>? LiteralTranslateRequested;
     public event Action<string>? WhyTranslateRequested;
     public event Action<string, string>? ContextTranslateRequested;
     public event Action<string, string>? WordDeepAnalysisRequested;
+    public event Action<string>? ReadAloudRequested;
 
     public PdfReaderPane()
     {
         InitializeComponent();
-        SelectionActionCard.Translation = new System.Numerics.Vector3(0, 0, 24);
     }
 
-    public async Task<bool> OpenPdfAsync(string filePath, int initialPageIndex = 0, double initialZoom = 1.0)
+    public async Task<bool> OpenPdfAsync(
+        string filePath,
+        int initialPageIndex = 0,
+        double initialZoom = 1.0,
+        double initialPageFraction = 0.0)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
@@ -90,8 +99,10 @@ public sealed partial class PdfReaderPane : UserControl
             PdfScrollViewer.Visibility = Visibility.Visible;
 
             int targetPage = Math.Clamp(initialPageIndex, 0, Math.Max(0, openResult.PageCount - 1));
+            double targetFraction = Math.Clamp(initialPageFraction, 0.0, 1.0);
+            var targetAnchor = new ScrollAnchor(targetPage, targetFraction);
             _currentPageIndex = targetPage;
-            _lastUserAnchor = new ScrollAnchor(targetPage, 0.0);
+            _lastUserAnchor = targetAnchor;
 
             DocumentOpened?.Invoke(openResult);
 
@@ -107,9 +118,15 @@ public sealed partial class PdfReaderPane : UserControl
                     ApplyPageWidths(targetW);
                     PdfScrollViewer.UpdateLayout();
                 }
-                if (targetPage > 0)
+                if (targetPage > 0 || targetFraction > 0.005)
                 {
-                    ScrollToPage(targetPage, disableAnimation: true);
+                    double yOffset = ComputeOffsetForAnchor(targetAnchor);
+                    double maxOffset = Math.Max(0, PdfScrollViewer.ScrollableHeight);
+                    PdfScrollViewer.ChangeView(null, Math.Clamp(yOffset, 0, maxOffset), null, disableAnimation: true);
+                }
+                else
+                {
+                    PdfScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
                 }
                 if (openSeq == _anchorRestoreSeq)
                 {
@@ -187,6 +204,27 @@ public sealed partial class PdfReaderPane : UserControl
         SelectionActionCard.Visibility = Visibility.Collapsed;
     }
 
+    public void SetAutoShowSelectionMenu(bool enabled, bool showFeedback = false)
+    {
+        AutoShowSelectionMenu = enabled;
+
+        if (!enabled)
+        {
+            SelectionActionCard.Visibility = Visibility.Collapsed;
+        }
+        else if (_activeSelection is not null)
+        {
+            ShowSelectionActionCard(_activeSelection);
+        }
+
+        if (showFeedback)
+        {
+            ShowToast(enabled
+                ? "已开启划词自动弹出二级菜单"
+                : "已关闭划词自动弹出（快捷键仍生效，右键可临时呼出）");
+        }
+    }
+
     public void FocusReader()
     {
         Focus(FocusState.Programmatic);
@@ -194,22 +232,7 @@ public sealed partial class PdfReaderPane : UserControl
 
     public void UpdateActionShortcutHints(PdfActionShortcutSettings shortcuts)
     {
-        SetActionTooltip(CardDictLookupButton, PdfSelectionAction.DictLookup, shortcuts);
-        SetActionTooltip(CardLiteralTranslateButton, PdfSelectionAction.LiteralTranslate, shortcuts);
-        SetActionTooltip(CardWhyTranslateButton, PdfSelectionAction.WhyTranslate, shortcuts);
-        SetActionTooltip(CardContextTranslateButton, PdfSelectionAction.ContextTranslate, shortcuts);
-        SetActionTooltip(CardAiWordDeepButton, PdfSelectionAction.AiWordDeep, shortcuts);
-        SetActionTooltip(CardCopyButton, PdfSelectionAction.Copy, shortcuts);
-    }
-
-    private static void SetActionTooltip(Button button, PdfSelectionAction action, PdfActionShortcutSettings shortcuts)
-    {
-        string desc = PdfActionShortcutSettings.GetActionDescription(action);
-        var binding = shortcuts.GetBinding(action);
-        string tip = binding.IsBound
-            ? $"{desc}（快捷键：{binding.ToDisplayString()}）"
-            : $"{desc}（未绑定快捷键，可在偏好设置中自定义）";
-        ToolTipService.SetToolTip(button, tip);
+        SelectionActionCard.UpdateShortcutTooltips(shortcuts);
     }
 
     public bool TriggerSelectionAction(PdfSelectionAction action)
@@ -232,6 +255,9 @@ public sealed partial class PdfReaderPane : UserControl
                 return true;
             case PdfSelectionAction.AiWordDeep:
                 TriggerAiWordDeep();
+                return true;
+            case PdfSelectionAction.ReadAloud:
+                TriggerReadAloud();
                 return true;
             case PdfSelectionAction.Copy:
                 TriggerCopy();
@@ -277,6 +303,42 @@ public sealed partial class PdfReaderPane : UserControl
         bool next = !_pdfDarkMode;
         SetDarkMode(next);
         PdfDarkModeChanged?.Invoke(next);
+    }
+
+    public (int PageIndex, double FractionWithinPage) GetCurrentScrollAnchor()
+    {
+        if (_pageViews.Count == 0)
+        {
+            return (0, 0.0);
+        }
+
+        var anchor = CaptureScrollAnchor();
+        return (anchor.PageIndex, anchor.FractionWithinPage);
+    }
+
+    public async Task CloseDocumentAsync()
+    {
+        ClearSelection();
+        _sizeReflowDebounceCts?.Cancel();
+        _zoomRenderDebounceCts?.Cancel();
+        _anchorRestoreSeq++;
+        _isRestoringAnchor = false;
+        _renderPassSeq++;
+        _renderLoopPending = false;
+
+        foreach (var pv in _pageViews)
+        {
+            pv.ReleaseBitmap();
+        }
+        _pageViews.Clear();
+        PagesPanel.Children.Clear();
+        _currentPageIndex = 0;
+        _lastUserAnchor = null;
+
+        await _controller.CloseAsync();
+
+        PdfScrollViewer.Visibility = Visibility.Collapsed;
+        EmptyStateCard.Visibility = Visibility.Visible;
     }
 
     public void DisposeDocument()
@@ -578,7 +640,7 @@ public sealed partial class PdfReaderPane : UserControl
         }
 
         _lastWordLookupDispatch = (selection.PageIndex, selection.StartCharIndex, selection.StopCharIndex, nowMs);
-        DictLookupRequested?.Invoke(word, selection.PageIndex + 1);
+        DictLookupRequested?.Invoke(word, selection.PageIndex + 1, selection.ContextText);
     }
 
     private async void PageView_WordSingleClicked(int pageIndex, PdfPointPt pagePt)
@@ -658,18 +720,33 @@ public sealed partial class PdfReaderPane : UserControl
             _pageViews[selection.PageIndex].SetSelection(selection, showHandles);
         }
 
-        if (showActionCard)
+        if (showActionCard && AutoShowSelectionMenu)
         {
-            SelectedPreviewText.Text = selection.SelectedText;
-            CardAiWordDeepButton.Visibility = selection.IsWord ? Visibility.Visible : Visibility.Collapsed;
-            SelectionActionCard.Visibility = Visibility.Visible;
-            SelectionActionCard.UpdateLayout();
-            RepositionActionCard();
+            ShowSelectionActionCard(selection);
         }
         else
         {
             SelectionActionCard.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private void ShowSelectionActionCard(PdfSelectionResult selection)
+    {
+        SelectionActionCard.Prepare(selection.SelectedText, selection.IsWord, ViewportGrid.ActualWidth);
+        SelectionActionCard.Visibility = Visibility.Visible;
+        SelectionActionCard.UpdateLayout();
+        RepositionActionCard();
+    }
+
+    private void ViewportGrid_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (_activeSelection is null)
+        {
+            return;
+        }
+
+        ShowSelectionActionCard(_activeSelection);
+        e.Handled = true;
     }
 
     private void RepositionActionCard()
@@ -691,12 +768,15 @@ public sealed partial class PdfReaderPane : UserControl
             Point topLeftInViewport = transform.TransformPoint(new Point(boundsInPage.Left, boundsInPage.Top));
             Point bottomRightInViewport = transform.TransformPoint(new Point(boundsInPage.Right, boundsInPage.Bottom));
 
-            double cardW = SelectionActionCard.ActualWidth > 0 ? SelectionActionCard.ActualWidth : 340;
-            double cardH = SelectionActionCard.ActualHeight > 0 ? SelectionActionCard.ActualHeight : 78;
             double vpW = ViewportGrid.ActualWidth;
             double vpH = ViewportGrid.ActualHeight;
 
             if (vpW <= 0 || vpH <= 0) return;
+
+            SelectionActionCard.UpdateResponsiveLayout(vpW);
+            SelectionActionCard.UpdateLayout();
+            double cardW = SelectionActionCard.ActualWidth > 0 ? SelectionActionCard.ActualWidth : 340;
+            double cardH = SelectionActionCard.ActualHeight > 0 ? SelectionActionCard.ActualHeight : 78;
 
             double centerX = (topLeftInViewport.X + bottomRightInViewport.X) * 0.5;
             double left = Math.Clamp(centerX - cardW * 0.5, 10, Math.Max(10, vpW - cardW - 10));
@@ -717,7 +797,7 @@ public sealed partial class PdfReaderPane : UserControl
         }
     }
 
-    private void ShowToast(string message)
+    public void ShowToast(string message)
     {
         ToastBannerText.Text = message;
         ToastBanner.Visibility = Visibility.Visible;
@@ -747,6 +827,10 @@ public sealed partial class PdfReaderPane : UserControl
     }
 
     private void OpenPdfButton_Click(object sender, RoutedEventArgs e) => OpenFileRequested?.Invoke();
+
+    private void OpenClipboardButton_Click(object sender, RoutedEventArgs e) => OpenClipboardRequested?.Invoke();
+
+    private void OpenWebButton_Click(object sender, RoutedEventArgs e) => OpenWebRequested?.Invoke();
 
     private async void PdfScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
     {
@@ -827,17 +911,19 @@ public sealed partial class PdfReaderPane : UserControl
         e.Handled = true;
     }
 
-    private void CardDictLookup_Click(object sender, RoutedEventArgs e) => TriggerDictLookup();
+    private void CardDictLookup_Click() => TriggerDictLookup();
 
-    private void CardLiteralTranslate_Click(object sender, RoutedEventArgs e) => TriggerLiteralTranslate();
+    private void CardLiteralTranslate_Click() => TriggerLiteralTranslate();
 
-    private void CardWhyTranslate_Click(object sender, RoutedEventArgs e) => TriggerWhyTranslate();
+    private void CardWhyTranslate_Click() => TriggerWhyTranslate();
 
-    private void CardContextTranslate_Click(object sender, RoutedEventArgs e) => TriggerContextTranslate();
+    private void CardContextTranslate_Click() => TriggerContextTranslate();
 
-    private void CardAiWordDeep_Click(object sender, RoutedEventArgs e) => TriggerAiWordDeep();
+    private void CardAiWordDeep_Click() => TriggerAiWordDeep();
 
-    private void CardCopy_Click(object sender, RoutedEventArgs e) => TriggerCopy();
+    private void CardReadAloud_Click() => TriggerReadAloud();
+
+    private void CardCopy_Click() => TriggerCopy();
 
     private void TriggerDictLookup()
     {
@@ -869,6 +955,12 @@ public sealed partial class PdfReaderPane : UserControl
         WordDeepAnalysisRequested?.Invoke(_activeSelection.SelectedText, _activeSelection.ContextText);
     }
 
+    private void TriggerReadAloud()
+    {
+        if (_activeSelection is null) return;
+        ReadAloudRequested?.Invoke(_activeSelection.SelectedText);
+    }
+
     private void TriggerCopy()
     {
         if (_activeSelection is null) return;
@@ -878,14 +970,14 @@ public sealed partial class PdfReaderPane : UserControl
         ShowToast("已复制到剪贴板");
     }
 
-    private void DismissSelectionButton_Click(object sender, RoutedEventArgs e) => ClearSelection();
+    private void DismissSelectionButton_Click() => ClearSelection();
 
     private void Root_DragOver(object sender, DragEventArgs e)
     {
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "打开 PDF 文档";
+            e.DragUIOverride.Caption = "打开阅读文档";
             e.DragUIOverride.IsCaptionVisible = true;
         }
     }
@@ -895,13 +987,12 @@ public sealed partial class PdfReaderPane : UserControl
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
 
         var items = await e.DataView.GetStorageItemsAsync();
-        var pdfFile = items
+        var supportedFile = items
             .OfType<StorageFile>()
-            .FirstOrDefault(f => Path.GetExtension(f.Path).Equals(".pdf", StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(f => SupportedReadingFormats.IsSupportedFile(f.Path));
 
-        if (pdfFile is not null)
-        {
-            await OpenPdfAsync(pdfFile.Path, initialPageIndex: 0, initialZoom: _zoomFactor);
-        }
+        if (supportedFile is null) return;
+
+        FileDropped?.Invoke(supportedFile.Path);
     }
 }

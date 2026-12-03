@@ -20,13 +20,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>12.0</LangVersion>
     <RollForward>Major</RollForward>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
-    <InformationalVersion>1.0.0</InformationalVersion>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
+    <InformationalVersion>1.2.0</InformationalVersion>
     <Product>Eread</Product>
     <AssemblyTitle>Eread</AssemblyTitle>
-    <Description>英文 PDF 精读阅读器（PDF 阅读 + 离线 MDict 词典 + 多 AI 助手 + 查词统计）</Description>
+    <Description>英文精读阅读器（PDF / EPUB / TXT / Markdown / 网页精读 / 剪贴板多标签 + 离线 MDict 词典 + 多 AI 助手 + 查词统计）</Description>
     <Authors>Eread Contributors</Authors>
     <Copyright>Copyright (c) 2026 Eread Contributors (GPL-3.0)</Copyright>
   </PropertyGroup>

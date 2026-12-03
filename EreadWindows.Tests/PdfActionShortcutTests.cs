@@ -21,6 +21,7 @@ public class PdfActionShortcutTests
         Assert.Equal("Alt + 3", shortcuts.GetBinding(PdfSelectionAction.WhyTranslate).ToDisplayString());
         Assert.Equal("Alt + 4", shortcuts.GetBinding(PdfSelectionAction.ContextTranslate).ToDisplayString());
         Assert.Equal("Alt + 5", shortcuts.GetBinding(PdfSelectionAction.AiWordDeep).ToDisplayString());
+        Assert.Equal("Alt + 6", shortcuts.GetBinding(PdfSelectionAction.ReadAloud).ToDisplayString());
         Assert.Equal("Ctrl + C", shortcuts.GetBinding(PdfSelectionAction.Copy).ToDisplayString());
     }
 
@@ -95,6 +96,11 @@ public class PdfActionShortcutTests
         Assert.NotNull(loaded);
         loaded!.PdfActionShortcuts.Normalize();
         Assert.Equal("Alt + 2", loaded.PdfActionShortcuts.GetBinding(PdfSelectionAction.LiteralTranslate).ToDisplayString());
+        Assert.True(loaded.AutoShowPdfSelectionMenu);
+
+        var silenced = JsonSerializer.Deserialize<AppSettings>("{\"autoShowPdfSelectionMenu\": false}", JsonOptions);
+        Assert.NotNull(silenced);
+        Assert.False(silenced!.AutoShowPdfSelectionMenu);
     }
 
     [Fact]

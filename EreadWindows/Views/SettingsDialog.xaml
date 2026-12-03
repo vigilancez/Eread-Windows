@@ -55,7 +55,7 @@
             <ToggleSwitch
                 x:Name="DarkModeToggle"
                 Header="黑夜模式（Ctrl+Shift+D）"
-                OnContent="已开启（深色护眼界面）"
+                OnContent="已开启（深色护眼界面，不影响外部网页原貌）"
                 OffContent="已关闭（浅色日间模式）"
                 Toggled="DarkModeToggle_Toggled" />
 
@@ -111,6 +111,64 @@
                 </StackPanel>
             </StackPanel>
 
+            <!-- Customizable AI Prompt Templates -->
+            <StackPanel Spacing="6">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock
+                            Text="AI 提示词模板"
+                            FontSize="13"
+                            FontWeight="SemiBold" />
+                        <TextBlock
+                            Text="自定义阅读、词典与 AI 三栏高亮菜单发送给 AI 的提示词，修改后即时生效"
+                            FontSize="11.5"
+                            Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button
+                        x:Name="ResetPromptButton"
+                        Grid.Column="1"
+                        Content="恢复默认"
+                        Click="ResetPromptButton_Click"
+                        VerticalAlignment="Top"
+                        Padding="10,4"
+                        CornerRadius="6"
+                        FontSize="11.5" />
+                </Grid>
+
+                <Border
+                    Background="{ThemeResource EreadBgBrush}"
+                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="10,8">
+                    <StackPanel Spacing="8">
+                        <ComboBox
+                            x:Name="PromptKindComboBox"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="PromptKindComboBox_SelectionChanged" />
+                        <TextBlock
+                            x:Name="PromptPlaceholderHintText"
+                            FontSize="11.5"
+                            Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                        <TextBox
+                            x:Name="PromptTemplateTextBox"
+                            AcceptsReturn="True"
+                            TextWrapping="Wrap"
+                            Height="175"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            FontSize="12"
+                            GotFocus="PromptTemplateTextBox_GotFocus"
+                            TextChanged="PromptTemplateTextBox_TextChanged" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
             <!-- Customizable PDF Secondary Menu Shortcuts -->
             <StackPanel Spacing="6">
                 <Grid ColumnSpacing="8">
@@ -120,11 +178,11 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock
-                            Text="PDF 划词二级菜单快捷键"
+                            Text="高亮菜单快捷键（三栏通用）"
                             FontSize="13"
                             FontWeight="SemiBold" />
                         <TextBlock
-                            Text="点击按键框后按下任意键、组合键或鼠标侧键即可绑定（方便配合鼠标侧键 / 手柄按键映射，随时修改即时生效）"
+                            Text="点击按键框后按下任意键、组合键或鼠标侧键即可绑定（仅作用于当前焦点栏位选区，修改后即时生效）"
                             FontSize="11.5"
                             Foreground="{ThemeResource EreadTextSecondaryBrush}"
                             TextWrapping="Wrap" />
@@ -165,7 +223,7 @@
                 CornerRadius="8"
                 Padding="10,8">
                 <TextBlock
-                    Text="全局快捷键：Ctrl+, 控制中心 · Ctrl+O 打开 PDF · Ctrl+G 跳页 · Ctrl+K 词典搜索 · Ctrl+H 查词历史 · Ctrl+1 离线词典 · Ctrl+2 AI 助手 · Ctrl+3 独立三栏 / 合并标签 · Ctrl+Shift+D 黑夜模式 · F11 全屏 · Ctrl+滚轮 缩放 · Alt+左键 矩形框选 · Esc 清除选区"
+                    Text="全局快捷键：Ctrl+, 控制中心 · Ctrl+O 打开文档 · Ctrl+L 网页精读/地址栏 · Ctrl+Shift+V 剪贴板精读 · Ctrl+Tab 切换标签 · Ctrl+W 关闭标签 · Ctrl+G 跳页/章节 · Ctrl+K 词典搜索 · Ctrl+H 查词历史 · Ctrl+1 离线词典 · Ctrl+2 AI 助手 · Ctrl+3 独立三栏 / 合并标签 · Ctrl+Shift+D 黑夜模式 · F11 全屏 · Ctrl+滚轮 缩放 · Alt+左键 双栏框选 · Esc 清除选区"
                     FontSize="11.5"
                     LineHeight="18"
                     Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -187,7 +245,7 @@
                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                         <TextBlock
                             x:Name="AboutVersionText"
-                            Text="Eread v1.0.0"
+                            Text="Eread v1.2.0"
                             FontSize="12.5"
                             FontWeight="SemiBold"
                             Foreground="{ThemeResource EreadTextPrimaryBrush}" />

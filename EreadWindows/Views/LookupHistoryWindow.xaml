@@ -182,7 +182,7 @@
             <StackPanel Spacing="7">
                 <TextBox
                     x:Name="HistorySearchBox"
-                    PlaceholderText="搜索单词或 PDF 页码 (Ctrl+F)…"
+                    PlaceholderText="搜索单词、来源出处、上下文或 PDF 页码 (Ctrl+F)…"
                     FontSize="12"
                     Height="30"
                     MinHeight="30"
@@ -343,6 +343,69 @@
                                         </Button>
                                     </StackPanel>
                                 </Grid>
+
+                                <!-- Source Attribution Label (Book / Chapter / Page / Clipboard) -->
+                                <StackPanel
+                                    Visibility="{x:Bind SourceVisibility}"
+                                    Orientation="Horizontal"
+                                    Spacing="5"
+                                    VerticalAlignment="Center">
+                                    <FontIcon
+                                        Glyph="&#xE736;"
+                                        FontSize="10.5"
+                                        Foreground="{ThemeResource EreadTextMutedBrush}"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock
+                                        Text="{x:Bind SourceText}"
+                                        FontSize="11"
+                                        Foreground="{ThemeResource EreadTextMutedBrush}"
+                                        TextTrimming="CharacterEllipsis"
+                                        VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <!-- Collapsible First-Lookup Paragraph Context (2-line preview, click to expand/collapse) -->
+                                <Button
+                                    Visibility="{x:Bind ContextVisibility}"
+                                    Tag="{x:Bind}"
+                                    Click="HistoryContextToggle_Click"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    Padding="8,6"
+                                    CornerRadius="6"
+                                    Background="{ThemeResource EreadBgBrush}"
+                                    BorderBrush="{ThemeResource EreadBorderBrush}"
+                                    BorderThickness="1"
+                                    ToolTipService.ToolTip="点击展开或收起完整上下文">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border
+                                            Grid.Column="0"
+                                            Width="2.5"
+                                            CornerRadius="1.5"
+                                            Background="{ThemeResource EreadAccentBlueBrush}"
+                                            Opacity="0.65" />
+                                        <StackPanel Grid.Column="1" Spacing="3">
+                                            <TextBlock
+                                                Text="{x:Bind ContextText}"
+                                                FontSize="12"
+                                                LineHeight="18"
+                                                Foreground="{ThemeResource EreadTextSecondaryBrush}"
+                                                TextWrapping="Wrap"
+                                                MaxLines="{x:Bind ContextMaxLines, Mode=OneWay}"
+                                                TextTrimming="CharacterEllipsis" />
+                                            <TextBlock
+                                                Text="{x:Bind ContextToggleText, Mode=OneWay}"
+                                                Visibility="{x:Bind ToggleHintVisibility}"
+                                                FontSize="10.5"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource EreadAccentSoftFgBrush}"
+                                                HorizontalAlignment="Right" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
 
                                 <!-- Clickable PDF Page Pills (only shown when PDF pages exist) -->
                                 <ScrollViewer

@@ -1,4 +1,5 @@
 using System.Net;
+using EreadWindows.Core.Documents;
 using EreadWindows.Core.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -20,6 +21,8 @@ public sealed class LocalDictServer : IAsyncDisposable
     private WebApplication? _app;
     private Func<string, bool, Task<DictionaryLookupResult>>? _lookupHandler;
     private Func<string, string, ResourcePayload?>? _resourceHandler;
+    private readonly object _readerDocLock = new();
+    private LoadedReflowableDocument? _activeReaderDocument;
 
     public int Port { get; private set; }
     public string BaseUrl => Port > 0 ? $"http://127.0.0.1:{Port}" : string.Empty;
@@ -31,6 +34,14 @@ public sealed class LocalDictServer : IAsyncDisposable
     {
         _lookupHandler = lookupHandler;
         _resourceHandler = resourceHandler;
+    }
+
+    public void SetActiveReaderDocument(LoadedReflowableDocument? document)
+    {
+        lock (_readerDocLock)
+        {
+            _activeReaderDocument = document;
+        }
     }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -78,6 +89,66 @@ public sealed class LocalDictServer : IAsyncDisposable
         app.MapGet("/d/{dictId}/{**resourcePath}", (HttpContext ctx, string dictId, string resourcePath) =>
         {
             return ServeResource(ctx, dictId, resourcePath);
+        });
+
+        app.MapGet("/reader/start", (HttpContext ctx) =>
+        {
+            bool darkMode = ctx.Request.Query["dark"].ToString() == "1";
+            var engine = string.Equals(ctx.Request.Query["engine"].ToString(), "google", StringComparison.OrdinalIgnoreCase)
+                ? WebSearchEngineKind.Google
+                : WebSearchEngineKind.Bing;
+            string html = WebStartPageBuilder.BuildHtml(darkMode, engine);
+            ctx.Response.Headers.CacheControl = "no-store";
+            return Results.Content(html, "text/html; charset=utf-8");
+        });
+
+        app.MapGet("/reader/doc/{docId}/chapter/{chapterIndex:int}", (HttpContext ctx, string docId, int chapterIndex) =>
+        {
+            LoadedReflowableDocument? doc;
+            lock (_readerDocLock)
+            {
+                doc = _activeReaderDocument;
+            }
+
+            if (doc is null || !string.Equals(doc.DocumentId, docId, StringComparison.Ordinal))
+            {
+                return Results.NotFound();
+            }
+
+            bool darkMode = ctx.Request.Query["dark"].ToString() == "1";
+            int zoom = int.TryParse(ctx.Request.Query["zoom"].ToString(), out int parsedZoom) ? parsedZoom : 100;
+            string? anchor = ctx.Request.Query["anchor"].ToString();
+            if (string.IsNullOrWhiteSpace(anchor))
+            {
+                anchor = null;
+            }
+
+            string html = ReflowableHtmlShellBuilder.BuildChapterHtml(doc, chapterIndex, darkMode, zoom, anchor);
+            ctx.Response.Headers.CacheControl = "no-store";
+            return Results.Content(html, "text/html; charset=utf-8");
+        });
+
+        app.MapGet("/reader/doc/{docId}/asset/{**assetPath}", (HttpContext ctx, string docId, string assetPath) =>
+        {
+            LoadedReflowableDocument? doc;
+            lock (_readerDocLock)
+            {
+                doc = _activeReaderDocument;
+            }
+
+            if (doc?.AssetResolver is null || !string.Equals(doc.DocumentId, docId, StringComparison.Ordinal))
+            {
+                return Results.NotFound();
+            }
+
+            var payload = doc.AssetResolver(assetPath);
+            if (payload is null)
+            {
+                return Results.NotFound();
+            }
+
+            ctx.Response.Headers.CacheControl = "private, max-age=3600";
+            return Results.Bytes(payload.Bytes, payload.MimeType, enableRangeProcessing: true);
         });
 
         app.MapGet("/{**fallbackPath}", (HttpContext ctx, string fallbackPath) =>

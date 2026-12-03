@@ -829,24 +829,6 @@ public sealed class DictionaryRepository : IDisposable
               .gd-collapsed .gd-header { border-bottom: none; }
               .gd-collapsed .gd-body { display: none; }
               a { color: #2563EB; text-decoration: none; }
-              #eread-sel-popup {
-                position: fixed;
-                z-index: 2147483647;
-                display: none;
-                background: #FFFFFF;
-                border: 1px solid #D97706;
-                border-radius: 8px;
-                box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
-                padding: 3px 8px;
-                font-size: 12px;
-                font-weight: 600;
-                color: #D97706;
-                cursor: pointer;
-                user-select: none;
-              }
-              #eread-sel-popup:hover {
-                background: #FFFBEB;
-              }
               /* Eread Dark Mode for offline MDX dictionaries */
               html.eread-dark {
                 color-scheme: dark;
@@ -880,15 +862,6 @@ public sealed class DictionaryRepository : IDisposable
               html.eread-dark .gd-body img,
               html.eread-dark .gd-body video {
                 filter: invert(1) hue-rotate(180deg);
-              }
-              html.eread-dark #eread-sel-popup {
-                background: #1E293B !important;
-                border-color: #F59E0B !important;
-                color: #FBBF24 !important;
-                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
-              }
-              html.eread-dark #eread-sel-popup:hover {
-                background: #334155 !important;
               }
             </style>
             """);
@@ -942,13 +915,27 @@ public sealed class DictionaryRepository : IDisposable
 
         // Desktop WebView2 helper script:
         // 1. Intercepts sound:// and entry:// anchor clicks reliably via HTML5 <audio> or postMessage
-        // 2. Provides a lightweight floating "查词" pill when user selects text inside a definition
+        // 2. Streams text selections, right-click menu summon, and context paragraphs to the native 7-button highlight card
         sb.Append("""
-            <div id="eread-sel-popup">查词</div>
             <script>
             (function() {
               var baseOrigin = window.location.origin;
               var activeAudio = null;
+
+              function post(obj) {
+                try {
+                  if (window.chrome && window.chrome.webview) {
+                    window.chrome.webview.postMessage(obj);
+                  }
+                } catch (e) {}
+              }
+
+              window.__ereadClearSelection = function() {
+                try {
+                  var sel = window.getSelection();
+                  if (sel) sel.removeAllRanges();
+                } catch (e) {}
+              };
 
               function toSoundHttpUrl(soundHref) {
                 var raw = soundHref.replace(/^sound:\/\//i, '').replace(/^\/+/, '');
@@ -988,58 +975,118 @@ public sealed class DictionaryRepository : IDisposable
                   e.preventDefault();
                   e.stopPropagation();
                   var target = decodeURIComponent(href.substring(8)).split('#')[0].trim();
-                  if (target && window.chrome && window.chrome.webview) {
-                    window.chrome.webview.postMessage({ type: 'lookup', word: target });
+                  if (target) {
+                    post({ type: 'lookup', word: target });
                   }
                 }
               }, true);
 
-              var popup = document.getElementById('eread-sel-popup');
-              var selectedWord = '';
-              function hidePopup() {
-                popup.style.display = 'none';
-                selectedWord = '';
-              }
-              document.addEventListener('mouseup', function(e) {
-                if (e.target === popup) return;
-                setTimeout(function() {
-                  var sel = window.getSelection ? window.getSelection() : null;
-                  var text = sel ? sel.toString().trim() : '';
-                  if (!text || text.length > 80) { hidePopup(); return; }
-                  selectedWord = text;
-                  var range = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
-                  if (!range) { hidePopup(); return; }
-                  var rect = range.getBoundingClientRect();
-                  if (rect.width <= 0 && rect.height <= 0) { hidePopup(); return; }
-                  var zoomVal = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
-                  if (!isFinite(zoomVal) || zoomVal <= 0) zoomVal = 1;
-                  var vw = window.innerWidth / zoomVal;
-                  var leftPos = (rect.left + rect.width / 2) / zoomVal - 24;
-                  popup.style.left = Math.max(6, Math.min(vw - 64, leftPos)) + 'px';
-                  var topAbove = (rect.top / zoomVal) - 32;
-                  var topBelow = (rect.bottom / zoomVal) + 6;
-                  popup.style.top = (topAbove >= 6 ? topAbove : topBelow) + 'px';
-                  popup.style.display = 'block';
-                }, 10);
-              });
-              document.addEventListener('mousedown', function(e) {
-                if (e.target !== popup) hidePopup();
-              });
-              document.addEventListener('scroll', function() {
-                hidePopup();
-              }, true);
-              document.addEventListener('keydown', function(e) {
-                if (e.key === 'Escape') hidePopup();
-              }, true);
-              popup.addEventListener('click', function(e) {
-                e.preventDefault();
-                e.stopPropagation();
-                var w = selectedWord;
-                hidePopup();
-                if (w && window.chrome && window.chrome.webview) {
-                  window.chrome.webview.postMessage({ type: 'lookup', word: w });
+              function getBlockAncestor(node) {
+                var el = node && node.nodeType === 3 ? node.parentElement : node;
+                while (el && el !== document.body) {
+                  var tag = (el.tagName || '').toUpperCase();
+                  if (tag === 'P' || tag === 'LI' || tag === 'DIV' || tag === 'BLOCKQUOTE' || tag === 'DD' || tag === 'TD') {
+                    var txt = (el.innerText || el.textContent || '').trim();
+                    if (txt.length >= 20) return el;
+                  }
+                  el = el.parentElement;
                 }
+                return document.body;
+              }
+
+              function extractContext(range, selectedText) {
+                try {
+                  var block = getBlockAncestor(range.startContainer);
+                  var full = (block.innerText || block.textContent || '').replace(/\s+/g, ' ').trim();
+                  if (!full) return '';
+                  if (full.length <= 560) return full;
+                  var cleanSel = (selectedText || '').replace(/\s+/g, ' ').trim();
+                  var idx = cleanSel ? full.toLowerCase().indexOf(cleanSel.toLowerCase()) : -1;
+                  if (idx < 0) return full.slice(0, 520);
+                  var lo = Math.max(0, idx - 240);
+                  var hi = Math.min(full.length, idx + cleanSel.length + 240);
+                  while (lo > 0 && !/\s/.test(full[lo])) lo++;
+                  while (hi < full.length && !/\s/.test(full[hi - 1])) hi--;
+                  return full.slice(lo, hi).trim();
+                } catch (e) {
+                  return '';
+                }
+              }
+
+              function getRangeRect(range) {
+                try {
+                  var r = range.getBoundingClientRect();
+                  if (r && (r.width > 0 || r.height > 0)) {
+                    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+                  }
+                  var rects = range.getClientRects();
+                  if (rects && rects.length > 0) {
+                    var f = rects[0];
+                    return { left: f.left, top: f.top, right: f.right, bottom: f.bottom };
+                  }
+                } catch (e) {}
+                return { left: 80, top: 80, right: 160, bottom: 105 };
+              }
+
+              function readCurrentSelection() {
+                var sel = window.getSelection ? window.getSelection() : null;
+                if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+                var text = (sel.toString() || '').trim();
+                if (!text) return null;
+                var range = sel.getRangeAt(0);
+                var isWord = /^[A-Za-z][A-Za-z'\u2019-]*$/.test(text) && text.length <= 42;
+                return {
+                  text: text,
+                  context: extractContext(range, text),
+                  isWord: isWord,
+                  rect: getRangeRect(range)
+                };
+              }
+
+              document.addEventListener('mouseup', function(e) {
+                if (e.button !== 0) return;
+                setTimeout(function() {
+                  var info = readCurrentSelection();
+                  if (!info) {
+                    post({ type: 'clearSelection' });
+                    return;
+                  }
+                  post({
+                    type: 'selection',
+                    text: info.text,
+                    context: info.context,
+                    isWord: info.isWord,
+                    rect: info.rect
+                  });
+                }, 15);
               });
+
+              document.addEventListener('contextmenu', function(e) {
+                var info = readCurrentSelection();
+                if (info) {
+                  e.preventDefault();
+                  post({
+                    type: 'rightClick',
+                    text: info.text,
+                    context: info.context,
+                    isWord: info.isWord,
+                    rect: info.rect
+                  });
+                }
+              }, true);
+
+              window.addEventListener('scroll', function() {
+                var sel = window.getSelection ? window.getSelection() : null;
+                if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+                post({ type: 'selectionRect', rect: getRangeRect(sel.getRangeAt(0)) });
+              }, { passive: true });
+
+              document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape') {
+                  window.__ereadClearSelection();
+                  post({ type: 'clearSelection' });
+                }
+              }, true);
             })();
             </script>
             </body></html>
