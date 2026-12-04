@@ -4,6 +4,8 @@
 
 一款面向 Windows 的轻量英文精读阅读器，将 **多格式精读（PDF / EPUB / TXT / Markdown / 网页精读 / 剪贴板多标签）**、**离线 MDict 词典**、**多 AI 助手（DeepSeek / ChatGPT / Gemini）** 与 **查词频次及上下文统计** 整合在同一个极简工作区中。
 
+![Eread 独立三栏工作区实拍：左栏离线 MDX 词典与顶部查词栏、中栏 PDF 精读与 7 键高亮菜单、右栏 AI 助手实时直译](docs/assets/media/hero-workspace.jpg)
+
 ---
 
 ## 核心特性

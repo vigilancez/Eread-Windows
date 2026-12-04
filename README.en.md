@@ -4,6 +4,8 @@
 
 A lightweight Windows intensive English reading workspace that combines **multi-format reading (PDF / EPUB / TXT / Markdown / embedded Web Reader / clipboard tabs)**, **offline MDict dictionaries**, **multi-AI assistants (DeepSeek / ChatGPT / Gemini)**, and **context-aware vocabulary lookup tracking** on a single minimalist screen.
 
+![Eread 3-Pane Workspace: Offline MDict Dictionary with Search Bar, PDF Reader with 7-Button Highlight Menu, and AI Assistant](docs/assets/media/hero-workspace.jpg)
+
 ---
 
 ## Key Features
