@@ -1,5 +1,7 @@
 # Eread
 
+**简体中文** | [English](README.en.md)
+
 一款面向 Windows 的轻量英文精读阅读器，将 **多格式精读（PDF / EPUB / TXT / Markdown / 网页精读 / 剪贴板多标签）**、**离线 MDict 词典**、**多 AI 助手（DeepSeek / ChatGPT / Gemini）** 与 **查词频次及上下文统计** 整合在同一个极简工作区中。
 
 ---

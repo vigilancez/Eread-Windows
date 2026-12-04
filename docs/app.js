@@ -45,20 +45,7 @@
     }
   });
 
-  // 4. Light / Dark theme toggle
-  var themeBtn = document.getElementById("themeToggleBtn");
-  if (themeBtn) {
-    themeBtn.addEventListener("click", function () {
-      var cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
-      var next = cur === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      try {
-        localStorage.setItem("eread-site-theme", next);
-      } catch (e) {}
-    });
-  }
-
-  // 5. Hero & Media Lightbox
+  // 4. Hero & Media Lightbox
   var heroImg = document.getElementById("heroMediaImg");
   var lightbox = document.getElementById("mediaLightbox");
   var lightboxImg = document.getElementById("lightboxImg");

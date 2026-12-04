@@ -11,17 +11,15 @@ window.EREAD_SITE_CONFIG = {
   packageName: "Eread-v1.2.0-win-x64.zip",
   packageSize: "约 76.5 MB",
 
-  // 主下载按钮链接（例如 GitHub Releases 压缩包直链）
-  // 示例: "https://github.com/vigilancez/Eread-Windows/releases/download/v1.2.0/Eread-v1.2.0-win-x64.zip"
-  downloadPrimaryUrl: "",
+  // 主下载按钮链接（GitHub Releases 压缩包直链）
+  downloadPrimaryUrl: "https://github.com/vigilancez/Eread-Windows/releases/download/v1.2.0/Eread-v1.2.0-win-x64.zip",
 
   // 次要下载按钮链接（例如国内高速网盘 / 夸克 / 蓝奏云 / 对象存储分流）
   // 示例: "https://pan.quark.cn/s/xxxxxx"
   downloadMirrorUrl: "",
 
   // GitHub 开源仓库主页（用于顶栏/页脚开源入口与源码查看）
-  // 示例: "https://github.com/vigilancez/Eread-Windows"
-  githubUrl: "",
+  githubUrl: "https://github.com/vigilancez/Eread-Windows",
 
   // 社区与反馈入口（B站 / 小红书 / 腾讯问卷或飞书表单）
   bilibiliUrl: "",
