@@ -58,9 +58,8 @@
     });
   }
 
-  // 5. Hero GIF / PNG switch & Lightbox
+  // 5. Hero & Media Lightbox
   var heroImg = document.getElementById("heroMediaImg");
-  var heroZoomBtn = document.getElementById("heroZoomBtn");
   var lightbox = document.getElementById("mediaLightbox");
   var lightboxImg = document.getElementById("lightboxImg");
   var lightboxCaption = document.getElementById("lightboxCaption");
@@ -79,27 +78,8 @@
     document.body.style.overflow = "";
   }
 
-  document.querySelectorAll("[data-hero-mode]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var mode = btn.getAttribute("data-hero-mode");
-      document.querySelectorAll("[data-hero-mode]").forEach(function (b) {
-        var active = b === btn;
-        b.classList.toggle("is-active", active);
-        b.setAttribute("aria-selected", active ? "true" : "false");
-      });
-      if (heroImg) {
-        heroImg.src = mode === "png" ? heroImg.getAttribute("data-png") : heroImg.getAttribute("data-gif");
-      }
-    });
-  });
-
   if (heroImg) {
     heroImg.addEventListener("click", function () {
-      openLightbox(heroImg.src, "Eread Windows 独立三栏工作区实拍（离线 MDX 词典 + PDF 精读 + AI 助手）");
-    });
-  }
-  if (heroZoomBtn && heroImg) {
-    heroZoomBtn.addEventListener("click", function () {
       openLightbox(heroImg.src, "Eread Windows 独立三栏工作区实拍（离线 MDX 词典 + PDF 精读 + AI 助手）");
     });
   }
@@ -120,29 +100,7 @@
     }
   });
 
-  // 6. Scenario 1: Interactive Web Reader Mode + Dark Mode Isolation Demo
-  var webDemo = document.getElementById("webReaderDemo");
-  var readerToggleBtn = document.getElementById("demoReaderToggle");
-  var webDarkToggleBtn = document.getElementById("demoWebDarkToggle");
-  var webDarkState = document.getElementById("demoWebDarkState");
-
-  if (webDemo && readerToggleBtn) {
-    readerToggleBtn.addEventListener("click", function () {
-      var isPurified = webDemo.getAttribute("data-reader-mode") === "purified";
-      webDemo.setAttribute("data-reader-mode", isPurified ? "original" : "purified");
-      readerToggleBtn.textContent = isPurified ? "阅读模式" : "原网页";
-    });
-  }
-
-  if (webDemo && webDarkToggleBtn && webDarkState) {
-    webDarkToggleBtn.addEventListener("click", function () {
-      var isDark = webDemo.getAttribute("data-app-dark") === "true";
-      webDemo.setAttribute("data-app-dark", isDark ? "false" : "true");
-      webDarkState.textContent = isDark ? "关" : "开";
-    });
-  }
-
-  // 7. Scenario 2: Interactive 7-Key Highlight Menu Playground
+  // 6. Scenario 1: Interactive 7-Key Highlight Menu Playground
   var hlOutput = document.getElementById("hlOutputBox");
   var hlSamples = {
     dict: "<strong>离线词典秒查（词形还原）：</strong> <code>oars</code> → 原形 <code>oar</code> /ɔːr/ <em>n.</em> 桨、橹（同步渲染本地多本 .mdx 词典与 .spx 真人发音）。",
