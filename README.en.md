@@ -8,7 +8,7 @@ Eread is a free, open-source native WinUI 3 desktop workspace built for deep Eng
 
 > **Windows 10 / 11 (x64)** · **Portable (No .NET install required)** · **GPL-3.0 Open Source** · **~76.5 MB**
 
-![Eread 3-Pane Workspace: Offline MDict Dictionary with Lemmatization, Local Interactive HTML Picture Book with Collapsible Address Bar, and Gemini AI Breakdown](docs/assets/media/hero-workspace.jpg)
+![Eread 3-Pane Workspace: Offline MDict Dictionary with Lemmatization, Local Interactive HTML Picture Book with Collapsible Address Bar, and Gemini AI Breakdown](docs/assets/media/hero-workspace.png)
 
 | Offline Dictionary | Document, Picture Book & Web Reading | Multi-AI Assistant |
 | :--- | :--- | :--- |

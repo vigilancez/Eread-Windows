@@ -67,7 +67,7 @@
 
   if (heroImg) {
     heroImg.addEventListener("click", function () {
-      openLightbox(heroImg.src, "Eread Windows 独立三栏工作区实拍（离线 MDX 词典 + PDF 精读 + AI 助手）");
+      openLightbox(heroImg.src, "Eread Windows 独立三栏工作区实拍（离线 MDX 词典 + 本地互动绘本精读 + AI 助手）");
     });
   }
 

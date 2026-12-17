@@ -8,7 +8,7 @@ Eread 是一款面向 Windows 的免费开源原生 WinUI 3 英文学习阅读�
 
 > **Win10 / 11 64位** · **解压即用（无需 .NET）** · **GPL-3.0 开源免费** · **约 76.5 MB**
 
-![Eread 独立三栏工作区实拍：左栏离线 MDX 词典实时词形还原查词、中栏本地互动绘本精读与可收起地址栏、右栏 Gemini AI 逐句拆解](docs/assets/media/hero-workspace.jpg)
+![Eread 独立三栏工作区实拍：左栏离线 MDX 词典实时词形还原查词、中栏本地互动绘本精读与可收起地址栏、右栏 Gemini AI 逐句拆解](docs/assets/media/hero-workspace.png)
 
 | 离线词典 | 文档 / 互动绘本 / 网页精读 | 多 AI 助手 |
 | :--- | :--- | :--- |
