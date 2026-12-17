@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
+using Windows.Storage;
 
 namespace EreadWindows.Controls;
 
@@ -33,6 +34,7 @@ public sealed partial class WebReaderPane : UserControl
 
     private string? _currentExternalUrl;
     private string _currentPageTitle = "英文精读起始页";
+    private readonly Dictionary<string, string> _virtualHostToFolder = new(StringComparer.OrdinalIgnoreCase);
 
     public bool AutoShowSelectionMenu { get; private set; } = true;
     public bool HasActiveSelection => _activeSelection is not null;
@@ -51,6 +53,7 @@ public sealed partial class WebReaderPane : UserControl
     public event Action<string?, string>? NavigationStateChanged;
     public event Action<string>? OpenNewWebTabRequested;
     public event Action<string>? StartPageSearchRequested;
+    public event Action<string>? FileDropped;
     public event Action<PdfSelectionAction>? SelectionActionShortcutTriggered;
     public event Action<int, bool, bool>? HostShortcutTriggered;
 
@@ -94,6 +97,28 @@ public sealed partial class WebReaderPane : UserControl
         }
 
         string target = externalUrl.Trim();
+        if (LocalWebMappingHelper.TryParseLocalInput(target, out var localTarget))
+        {
+            if (!File.Exists(localTarget.FilePath))
+            {
+                ShowToast("本地网页文件不存在或已被移动");
+                return;
+            }
+
+            WebBrowserView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                localTarget.VirtualHostName,
+                localTarget.FolderPath,
+                CoreWebView2HostResourceAccessKind.Allow);
+            _virtualHostToFolder[localTarget.VirtualHostName] = localTarget.FolderPath;
+
+            _currentExternalUrl = localTarget.DisplayPath;
+            _currentPageTitle = WebNavigationHelper.DeriveShortTitleFromUrl(localTarget.DisplayPath);
+            UpdateWebViewBackgroundColor();
+            WebBrowserView.CoreWebView2.Navigate(localTarget.VirtualUrl);
+            NavigationStateChanged?.Invoke(_currentExternalUrl, _currentPageTitle);
+            return;
+        }
+
         _currentExternalUrl = target;
         _currentPageTitle = WebNavigationHelper.DeriveShortTitleFromUrl(target);
         UpdateWebViewBackgroundColor();
@@ -130,50 +155,6 @@ public sealed partial class WebReaderPane : UserControl
         else
         {
             WebBrowserView.CoreWebView2.Reload();
-        }
-    }
-
-    public async Task<LoadedReflowableDocument?> ExtractArticleForReaderModeAsync()
-    {
-        if (!_webViewReady || WebBrowserView.CoreWebView2 is null || IsOnStartPage)
-        {
-            return null;
-        }
-
-        try
-        {
-            string rawJson = await WebBrowserView.CoreWebView2.ExecuteScriptAsync(
-                "window.__ereadExtractArticle ? window.__ereadExtractArticle() : { ok: false, error: 'not_ready' }");
-
-            if (string.IsNullOrWhiteSpace(rawJson) || rawJson == "null")
-            {
-                return null;
-            }
-
-            using var doc = JsonDocument.Parse(rawJson);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("ok", out var okProp) || !okProp.GetBoolean())
-            {
-                return null;
-            }
-
-            string? title = root.TryGetProperty("title", out var tProp) ? tProp.GetString() : _currentPageTitle;
-            string? byline = root.TryGetProperty("byline", out var bProp) ? bProp.GetString() : null;
-            string? siteName = root.TryGetProperty("siteName", out var sProp) ? sProp.GetString() : null;
-            string? url = root.TryGetProperty("url", out var uProp) ? uProp.GetString() : _currentExternalUrl;
-            string? bodyHtml = root.TryGetProperty("bodyHtml", out var hProp) ? hProp.GetString() : null;
-
-            if (string.IsNullOrWhiteSpace(bodyHtml))
-            {
-                return null;
-            }
-
-            return WebArticleCleaner.BuildReaderDocument(title, byline, siteName, url, bodyHtml);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[WebReaderPane] ExtractArticle failed: {ex.Message}");
-            return null;
         }
     }
 
@@ -350,11 +331,52 @@ public sealed partial class WebReaderPane : UserControl
 
     private void Core_NavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
+        if (!string.IsNullOrWhiteSpace(args.Uri) &&
+            args.Uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            args.Cancel = true;
+            string droppedUri = args.Uri;
+            DispatcherQueue.TryEnqueue(() => HandleDroppedFileUri(droppedUri));
+            return;
+        }
+
         DispatcherQueue.TryEnqueue(() =>
         {
             ClearSelection(notifyWebView: false);
             LoadingBar.Visibility = IsLocalStartPageUri(args.Uri) ? Visibility.Collapsed : Visibility.Visible;
         });
+    }
+
+    private void HandleDroppedFileUri(string rawUri)
+    {
+        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out var fileUri) || !fileUri.IsFile)
+        {
+            ShowToast("无法识别拖入的本地路径");
+            return;
+        }
+
+        string localPath = fileUri.LocalPath;
+        if (File.Exists(localPath))
+        {
+            if (SupportedReadingFormats.IsSupportedFile(localPath))
+            {
+                FileDropped?.Invoke(localPath);
+            }
+            else
+            {
+                ShowToast("暂不支持该文件格式（支持 PDF / EPUB / TXT / Markdown / HTML）");
+            }
+            return;
+        }
+
+        if (Directory.Exists(localPath) &&
+            LocalWebMappingHelper.TryParseLocalInput(localPath, out var dirTarget))
+        {
+            FileDropped?.Invoke(dirTarget.FilePath);
+            return;
+        }
+
+        ShowToast("暂不支持该文件或目录（需包含 index.html）");
     }
 
     private void Core_NavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
@@ -387,10 +409,18 @@ public sealed partial class WebReaderPane : UserControl
         }
         else if (!string.IsNullOrWhiteSpace(rawUrl) && !rawUrl.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
         {
-            _currentExternalUrl = rawUrl;
+            string resolvedUrl = LocalWebMappingHelper.TryResolveVirtualUrlToDisplayPath(
+                rawUrl,
+                _virtualHostToFolder,
+                out string displayPath,
+                out _)
+                ? displayPath
+                : rawUrl;
+
+            _currentExternalUrl = resolvedUrl;
             string docTitle = (core.DocumentTitle ?? string.Empty).Trim();
             _currentPageTitle = string.IsNullOrWhiteSpace(docTitle)
-                ? WebNavigationHelper.DeriveShortTitleFromUrl(rawUrl)
+                ? WebNavigationHelper.DeriveShortTitleFromUrl(resolvedUrl)
                 : docTitle;
         }
 
@@ -402,9 +432,20 @@ public sealed partial class WebReaderPane : UserControl
     {
         // Default: open target="_blank" links cleanly inside the current web tab instead of exploding tabs
         args.Handled = true;
-        if (!string.IsNullOrWhiteSpace(args.Uri) &&
-            (args.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-             args.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+        if (string.IsNullOrWhiteSpace(args.Uri))
+        {
+            return;
+        }
+
+        if (args.Uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            string targetFileUri = args.Uri;
+            DispatcherQueue.TryEnqueue(async () => await NavigateToUrlOrStartPageAsync(targetFileUri));
+            return;
+        }
+
+        if (args.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            args.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
             DispatcherQueue.TryEnqueue(() =>
             {
@@ -442,6 +483,10 @@ public sealed partial class WebReaderPane : UserControl
                     string url = root.TryGetProperty("url", out var uProp) ? uProp.GetString() ?? string.Empty : string.Empty;
                     if (!string.IsNullOrWhiteSpace(url))
                     {
+                        if (LocalWebMappingHelper.TryResolveVirtualUrlToDisplayPath(url, _virtualHostToFolder, out string mappedDisplayPath, out _))
+                        {
+                            url = mappedDisplayPath;
+                        }
                         DispatcherQueue.TryEnqueue(() => OpenNewWebTabRequested?.Invoke(url));
                     }
                     break;
@@ -588,8 +633,9 @@ public sealed partial class WebReaderPane : UserControl
 
     private void RepositionActionCard()
     {
-        if (_activeSelection is null || SelectionActionCard.Visibility != Visibility.Visible)
+        if (_activeSelection is null)
         {
+            SelectionActionCard.Visibility = Visibility.Collapsed;
             return;
         }
 
@@ -597,12 +643,24 @@ public sealed partial class WebReaderPane : UserControl
         double vpH = ViewportGrid.ActualHeight;
         if (vpW <= 0 || vpH <= 0) return;
 
+        var anchor = _activeSelection.AnchorRectDip;
+        if (anchor.Bottom < 0 || anchor.Top > vpH)
+        {
+            SelectionActionCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (SelectionActionCard.Visibility != Visibility.Visible)
+        {
+            if (!AutoShowSelectionMenu) return;
+            SelectionActionCard.Visibility = Visibility.Visible;
+        }
+
         SelectionActionCard.UpdateResponsiveLayout(vpW);
         SelectionActionCard.UpdateLayout();
         double cardW = SelectionActionCard.ActualWidth > 0 ? SelectionActionCard.ActualWidth : 380;
         double cardH = SelectionActionCard.ActualHeight > 0 ? SelectionActionCard.ActualHeight : 78;
 
-        var anchor = _activeSelection.AnchorRectDip;
         double centerX = anchor.Left + anchor.Width * 0.5;
         double left = Math.Clamp(centerX - cardW * 0.5, 10, Math.Max(10, vpW - cardW - 10));
 
@@ -727,6 +785,31 @@ public sealed partial class WebReaderPane : UserControl
         pkg.SetText(_activeSelection.SelectedText);
         Clipboard.SetContent(pkg);
         ShowToast("已复制到剪贴板");
+    }
+
+    private void Root_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = "打开阅读文档";
+            e.DragUIOverride.IsCaptionVisible = true;
+        }
+    }
+
+    private async void Root_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+
+        var items = await e.DataView.GetStorageItemsAsync();
+        var supportedFile = items
+            .OfType<StorageFile>()
+            .FirstOrDefault(f => SupportedReadingFormats.IsSupportedFile(f.Path));
+
+        if (supportedFile is not null)
+        {
+            FileDropped?.Invoke(supportedFile.Path);
+        }
     }
 }
 

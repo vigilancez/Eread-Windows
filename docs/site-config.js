@@ -7,12 +7,12 @@
  */
 window.EREAD_SITE_CONFIG = {
   // 当前展示版本号与压缩包说明
-  version: "v1.2.0",
-  packageName: "Eread-v1.2.0-win-x64.zip",
+  version: "v1.3.0",
+  packageName: "Eread-v1.3.0-win-x64.zip",
   packageSize: "约 76.5 MB",
 
   // 主下载按钮链接（GitHub Releases 压缩包直链）
-  downloadPrimaryUrl: "https://github.com/vigilancez/Eread-Windows/releases/download/v1.2.0/Eread-v1.2.0-win-x64.zip",
+  downloadPrimaryUrl: "https://github.com/vigilancez/Eread-Windows/releases/download/v1.3.0/Eread-v1.3.0-win-x64.zip",
 
   // 次要下载按钮链接（例如国内高速网盘 / 夸克 / 蓝奏云 / 对象存储分流）
   // 示例: "https://pan.quark.cn/s/xxxxxx"

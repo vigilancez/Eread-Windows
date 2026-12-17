@@ -72,8 +72,8 @@ public sealed partial class MainWindow : Window
     private readonly SemaphoreSlim _tabOperationLock = new(1, 1);
     private string? _loadedReflowableTabId;
     private string? _loadedWebTabId;
-    private bool _isWebReaderModeActive;
     private WebSearchEngineKind _webSearchEngine = WebSearchEngineKind.Bing;
+    private bool _showWebAddressBar = true;
     private bool _isSwitchingTab;
     private LookupHistoryWindow? _historyWindow;
 
@@ -332,6 +332,7 @@ public sealed partial class MainWindow : Window
 
         // 1. Left Reading Pane (PDF + Reflowable EPUB/TXT/Markdown/Clipboard + Embedded Web)
         _webSearchEngine = s.WebSearchEngine;
+        _showWebAddressBar = s.ShowWebAddressBar;
         PdfReader.LookupGesture = s.WordLookupGesture;
         PdfReader.SetAutoShowSelectionMenu(s.AutoShowPdfSelectionMenu);
         ReflowableReader.AttachServer(_localDictServer, s.ReflowableZoomPercent);
@@ -342,6 +343,7 @@ public sealed partial class MainWindow : Window
         WebReader.SetAutoShowSelectionMenu(s.AutoShowPdfSelectionMenu);
         WebReader.SetDarkMode(_isDarkMode);
         UpdatePdfSelectionMenuToggleButton();
+        ApplyWebAddressBarVisibility();
         UpdateWebToolbarState();
 
         PdfReader.OpenFileRequested += async () => await OpenPdfWithPickerAsync();
@@ -439,6 +441,7 @@ public sealed partial class MainWindow : Window
         WebReader.NavigationStateChanged += HandleWebNavigationStateChanged;
         WebReader.OpenNewWebTabRequested += async url => await OpenWebTabAsync(url);
         WebReader.StartPageSearchRequested += async query => await NavigateActiveWebInputAsync(query);
+        WebReader.FileDropped += async path => await OpenDocumentAsync(path);
 
         // 2. Right Dictionary Pane
         DictPane.AttachServices(_dictionaryRepository, _localDictServer, _lookupHistoryStore, s.AutoPronounceEnabled, s.DictionaryZoomPercent);
@@ -550,7 +553,7 @@ public sealed partial class MainWindow : Window
     }
 
     private bool IsLiveWebReaderActive =>
-        WebReader.Visibility == Visibility.Visible && !_isWebReaderModeActive;
+        WebReader.Visibility == Visibility.Visible;
 
     private bool IsReflowableReaderActive =>
         ReflowableReader.Visibility == Visibility.Visible && ReflowableReader.HasDocument;
@@ -1080,6 +1083,8 @@ public sealed partial class MainWindow : Window
 
     private void SyncHubPdfState()
     {
+        ApplyWebAddressBarVisibility();
+
         if (IsLiveWebReaderActive)
         {
             string title = string.IsNullOrWhiteSpace(WebReader.CurrentPageTitle)
@@ -1120,7 +1125,6 @@ public sealed partial class MainWindow : Window
                 ReadingDocumentKind.Markdown => "MD",
                 ReadingDocumentKind.Text => "TXT",
                 ReadingDocumentKind.Clipboard => "剪贴板",
-                ReadingDocumentKind.Web => "阅读模式",
                 _ => "文档"
             };
 
@@ -1413,9 +1417,14 @@ public sealed partial class MainWindow : Window
             File.Exists(lastDocPath) &&
             SupportedReadingFormats.IsSupportedFile(lastDocPath))
         {
-            if (SupportedReadingFormats.IsPdf(lastDocPath))
+            var lastKind = SupportedReadingFormats.GetKind(lastDocPath);
+            if (lastKind == ReadingDocumentKind.Pdf)
             {
                 await OpenDocumentAsync(lastDocPath, s.LastPdfPageIndex);
+            }
+            else if (lastKind == ReadingDocumentKind.Web)
+            {
+                await OpenDocumentAsync(lastDocPath);
             }
             else
             {
@@ -1435,7 +1444,7 @@ public sealed partial class MainWindow : Window
         var kind = SupportedReadingFormats.GetKind(filePath);
         if (kind == ReadingDocumentKind.None)
         {
-            ShowReaderToast("暂不支持该文件格式（支持 PDF / EPUB / TXT / Markdown）");
+            ShowReaderToast("暂不支持该文件格式（支持 PDF / EPUB / TXT / Markdown / HTML）");
             return;
         }
 
@@ -1443,12 +1452,14 @@ public sealed partial class MainWindow : Window
         try
         {
             CaptureActiveTabPosition();
-            var (tab, createdNew) = _tabManager.OpenOrActivateFile(
-                filePath,
-                kind,
-                title: null,
-                initialPositionIndex: initialPageOrChapter,
-                initialScrollRatio: initialScrollRatio);
+            var (tab, createdNew) = kind == ReadingDocumentKind.Web
+                ? _tabManager.OpenOrActivateWebUrl(filePath)
+                : _tabManager.OpenOrActivateFile(
+                    filePath,
+                    kind,
+                    title: null,
+                    initialPositionIndex: initialPageOrChapter,
+                    initialScrollRatio: initialScrollRatio);
 
             bool ok = await DisplayActiveTabLockedAsync();
             if (!ok && createdNew)
@@ -1597,12 +1608,6 @@ public sealed partial class MainWindow : Window
                      string.Equals(_loadedWebTabId, removed.TabId, StringComparison.Ordinal))
             {
                 _loadedWebTabId = null;
-                if (_isWebReaderModeActive)
-                {
-                    _isWebReaderModeActive = false;
-                    ReflowableReader.CloseCurrentDocument();
-                    _loadedReflowableTabId = null;
-                }
                 WebReader.ClearSelection(notifyWebView: false);
             }
             else if (!removed.IsPdf &&
@@ -1615,9 +1620,8 @@ public sealed partial class MainWindow : Window
 
             if (nextActive is null)
             {
-                _isWebReaderModeActive = false;
                 _loadedWebTabId = null;
-                WebToolbarBorder.Visibility = Visibility.Collapsed;
+                ApplyWebAddressBarVisibility();
                 WebReader.ClearSelection(notifyWebView: false);
                 WebReader.Visibility = Visibility.Collapsed;
                 ReflowableReader.CloseCurrentDocument();
@@ -1686,6 +1690,14 @@ public sealed partial class MainWindow : Window
 
     private void FocusWebAddressBox()
     {
+        if (!_showWebAddressBar)
+        {
+            _showWebAddressBar = true;
+            _settingsService.Update(cfg => cfg.ShowWebAddressBar = true);
+            ApplyWebAddressBarVisibility();
+            UpdateWebToolbarState();
+        }
+
         DispatcherQueue.TryEnqueue(() =>
         {
             if (WebToolbarBorder.Visibility == Visibility.Visible)
@@ -1696,13 +1708,40 @@ public sealed partial class MainWindow : Window
         });
     }
 
+    private void ApplyWebAddressBarVisibility()
+    {
+        bool isWebTab = _tabManager.ActiveTab is { IsWeb: true };
+        if (WebToolbarBorder is not null)
+        {
+            WebToolbarBorder.Visibility = (isWebTab && _showWebAddressBar)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        if (PdfHeaderAddressBarToggleButton is not null)
+        {
+            PdfHeaderAddressBarToggleButton.Visibility = isWebTab
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            PdfHeaderAddressBarToggleButton.Content = _showWebAddressBar ? "地址栏:开" : "地址栏:关";
+            ApplyModeToggleButtonStyle(PdfHeaderAddressBarToggleButton, _showWebAddressBar);
+        }
+    }
+
+    private void PdfHeaderAddressBarToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _showWebAddressBar = !_showWebAddressBar;
+        _settingsService.Update(cfg => cfg.ShowWebAddressBar = _showWebAddressBar);
+        ApplyWebAddressBarVisibility();
+        UpdateWebToolbarState();
+    }
+
     private async Task<bool> DisplayActiveTabLockedAsync()
     {
-        _isWebReaderModeActive = false;
         var tab = _tabManager.ActiveTab;
         if (tab is null)
         {
-            WebToolbarBorder.Visibility = Visibility.Collapsed;
+            ApplyWebAddressBarVisibility();
             WebReader.Visibility = Visibility.Collapsed;
             ReflowableReader.Visibility = Visibility.Collapsed;
             PdfReader.Visibility = Visibility.Visible;
@@ -1720,7 +1759,7 @@ public sealed partial class MainWindow : Window
                 ReflowableReader.ClearSelection();
                 PdfReader.Visibility = Visibility.Collapsed;
                 ReflowableReader.Visibility = Visibility.Collapsed;
-                WebToolbarBorder.Visibility = Visibility.Visible;
+                ApplyWebAddressBarVisibility();
                 WebReader.Visibility = Visibility.Visible;
 
                 bool alreadyLoaded = string.Equals(_loadedWebTabId, tab.TabId, StringComparison.Ordinal);
@@ -1736,7 +1775,7 @@ public sealed partial class MainWindow : Window
                 return true;
             }
 
-            WebToolbarBorder.Visibility = Visibility.Collapsed;
+            ApplyWebAddressBarVisibility();
             WebReader.ClearSelection(notifyWebView: false);
             WebReader.Visibility = Visibility.Collapsed;
 
@@ -2106,7 +2145,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateWebToolbarState()
     {
-        if (WebToolbarBorder is null || WebSearchEngineButton is null || WebReaderModeButton is null)
+        if (WebToolbarBorder is null || WebSearchEngineButton is null)
         {
             return;
         }
@@ -2124,56 +2163,52 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(
             WebSearchEngineButton,
             $"当前搜索引擎：{engineName}（点击切换 Bing / Google）");
-
-        bool canUseReaderMode = !WebReader.IsOnStartPage || _isWebReaderModeActive;
-        WebReaderModeButton.IsEnabled = canUseReaderMode;
-        WebReaderModeButton.Content = _isWebReaderModeActive ? "原网页" : "阅读模式";
-        ApplyModeToggleButtonStyle(WebReaderModeButton, _isWebReaderModeActive);
-        ToolTipService.SetToolTip(
-            WebReaderModeButton,
-            _isWebReaderModeActive
-                ? "当前处于净化阅读模式（点击切回原网页）"
-                : "一键净化正文进入精读排版（恢复单击选词），再点切回原网页");
     }
 
     private async Task NavigateActiveWebInputAsync(string rawInput)
     {
         string? resolved = WebNavigationHelper.ResolveAddressInput(rawInput, _webSearchEngine);
-        if (_isWebReaderModeActive)
-        {
-            ExitWebReaderMode();
-        }
-
         await WebReader.NavigateToUrlOrStartPageAsync(resolved);
         UpdateWebToolbarState();
     }
 
-    private void ExitWebReaderMode()
+    private void WebToolbar_DragOver(object sender, DragEventArgs e)
     {
-        if (!_isWebReaderModeActive) return;
-        _isWebReaderModeActive = false;
-        ReflowableReader.ClearSelection();
-        ReflowableReader.Visibility = Visibility.Collapsed;
-        WebReader.Visibility = Visibility.Visible;
-        UpdateWebToolbarState();
-        SyncHubPdfState();
+        if (e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = "打开阅读文档";
+            e.DragUIOverride.IsCaptionVisible = true;
+        }
+    }
+
+    private async void WebToolbar_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+
+        var items = await e.DataView.GetStorageItemsAsync();
+        var supportedFile = items
+            .OfType<Windows.Storage.StorageFile>()
+            .FirstOrDefault(f => SupportedReadingFormats.IsSupportedFile(f.Path));
+
+        if (supportedFile is not null)
+        {
+            await OpenDocumentAsync(supportedFile.Path);
+        }
     }
 
     private void WebBackButton_Click(object sender, RoutedEventArgs e)
     {
-        ExitWebReaderMode();
         WebReader.GoBack();
     }
 
     private void WebForwardButton_Click(object sender, RoutedEventArgs e)
     {
-        ExitWebReaderMode();
         WebReader.GoForward();
     }
 
     private void WebReloadButton_Click(object sender, RoutedEventArgs e)
     {
-        ExitWebReaderMode();
         WebReader.Reload();
     }
 
@@ -2200,46 +2235,6 @@ public sealed partial class MainWindow : Window
         WebReader.SetSearchEngine(_webSearchEngine);
         UpdateWebToolbarState();
         ShowReaderToast($"已切换搜索引擎为 {WebNavigationHelper.GetEngineDisplayName(_webSearchEngine)}");
-    }
-
-    private async void WebReaderModeButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_isWebReaderModeActive)
-        {
-            ExitWebReaderMode();
-            return;
-        }
-
-        if (WebReader.IsOnStartPage)
-        {
-            WebReader.ShowToast("请先打开一篇英文网页文章后再开启阅读模式");
-            return;
-        }
-
-        WebReaderModeButton.IsEnabled = false;
-        try
-        {
-            var articleDoc = await WebReader.ExtractArticleForReaderModeAsync();
-            if (articleDoc is null)
-            {
-                WebReader.ShowToast("当前页面暂未识别到可净化正文，可继续在原网页双击查词或拖选");
-                return;
-            }
-
-            _isWebReaderModeActive = true;
-            _loadedReflowableTabId = "__web_reader_mode__:" + (_tabManager.ActiveTabId ?? string.Empty);
-            WebReader.ClearSelection(notifyWebView: false);
-            WebReader.Visibility = Visibility.Collapsed;
-            ReflowableReader.Visibility = Visibility.Visible;
-
-            await ReflowableReader.OpenDocumentAsync(articleDoc, initialChapterIndex: 0, initialScrollRatio: 0.0);
-            SyncHubPdfState();
-            ReflowableReader.ShowToast("已进入正文净化阅读模式（支持单击选词，点「原网页」可返回）");
-        }
-        finally
-        {
-            UpdateWebToolbarState();
-        }
     }
 
     private void ReaderTabScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)

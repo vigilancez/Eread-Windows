@@ -173,7 +173,9 @@ public static class SupportedReadingFormats
         ".epub",
         ".txt",
         ".md",
-        ".markdown"
+        ".markdown",
+        ".html",
+        ".htm"
     ];
 
     public static ReadingDocumentKind GetKind(string? filePath)
@@ -190,6 +192,7 @@ public static class SupportedReadingFormats
             ".epub" => ReadingDocumentKind.Epub,
             ".txt" => ReadingDocumentKind.Text,
             ".md" or ".markdown" => ReadingDocumentKind.Markdown,
+            ".html" or ".htm" => ReadingDocumentKind.Web,
             _ => ReadingDocumentKind.None
         };
     }

@@ -148,5 +148,47 @@ public sealed class ReaderTabManagerTests
         Assert.EndsWith("…", title);
         Assert.True(title.Length <= 29);
     }
+
+    [Fact]
+    public void OpenOrActivateWebUrl_DeduplicatesLocalHtmlPaths_AcrossFileUriAndCasing()
+    {
+        var mgr = new ReaderTabManager();
+        var (first, created1) = mgr.OpenOrActivateWebUrl(@"C:\Books\RAZ\index.html", "RAZ K");
+        mgr.OpenOrActivateFile(@"C:\Books\Sample.pdf", ReadingDocumentKind.Pdf);
+
+        var (second, created2) = mgr.OpenOrActivateWebUrl(@"c:\books\raz\index.html");
+        var (third, created3) = mgr.OpenOrActivateWebUrl("file:///C:/Books/RAZ/index.html#page=14");
+
+        Assert.True(created1);
+        Assert.False(created2);
+        Assert.False(created3);
+        Assert.Equal(first.TabId, second.TabId);
+        Assert.Equal(first.TabId, third.TabId);
+        Assert.Equal(first.TabId, mgr.ActiveTabId);
+        Assert.Equal(2, mgr.Count);
+    }
+
+    [Fact]
+    public void ExportAndRestore_SkipsDeletedLocalHtmlWebTab_AndPreservesExistingLocalAndRemoteWebTabs()
+    {
+        var mgr = new ReaderTabManager();
+        var (keepLocal, _) = mgr.OpenOrActivateWebUrl(@"C:\Books\RAZ\keep.html", "Keep Book");
+        var (goneLocal, _) = mgr.OpenOrActivateWebUrl(@"C:\Books\RAZ\gone.html", "Gone Book");
+        var (remoteWeb, _) = mgr.OpenOrActivateWebUrl("https://www.economist.com/", "Economist");
+
+        var exported = mgr.ExportPersistedTabs();
+        var restored = new ReaderTabManager();
+        var active = restored.RestoreFromPersisted(
+            exported,
+            goneLocal.TabId,
+            fileExists: p => p.EndsWith("keep.html", StringComparison.OrdinalIgnoreCase),
+            loadClipboardText: _ => null);
+
+        Assert.NotNull(active);
+        Assert.Equal(2, restored.Count);
+        Assert.NotNull(restored.FindById(keepLocal.TabId));
+        Assert.NotNull(restored.FindById(remoteWeb.TabId));
+        Assert.Null(restored.FindById(goneLocal.TabId));
+    }
 }
 

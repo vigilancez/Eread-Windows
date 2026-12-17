@@ -50,7 +50,7 @@
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource EreadTextPrimaryBrush}" />
                     <TextBlock
-                        Text="• 多格式本地文档：支持 PDF（含 Alt+左键拖选双栏矩形框选）、EPUB（支持侧滑「目录」）、TXT、Markdown 与剪贴板多标签精读。&#x0a;• 智能多标签与进度记忆：仅打开 1 个文档时自动隐藏标签栏保持极简；打开 2 个及以上标签（含网页与剪贴板）时自动展开，支持 Ctrl+Tab / Ctrl+Shift+Tab 切换与 Ctrl+W 关闭，重启后全量恢复所有未关闭标签及各自阅读进度。&#x0a;• 独立护眼主题：全局黑夜模式（Ctrl+Shift+D）自动适配软件界面、内置起始页与阅读模式，但不会反色破坏外部网页原貌；PDF 纸面深灰护眼反色（保留彩色图片）可在控制中心或偏好设置中独立开关。"
+                        Text="• 多格式本地文档：支持 PDF（含 Alt+左键拖选双栏矩形框选）、EPUB（支持侧滑「目录」）、TXT、Markdown、本地 HTML 网页与剪贴板多标签精读。&#x0a;• 智能多标签与进度记忆：仅打开 1 个文档时自动隐藏标签栏保持极简；打开 2 个及以上标签（含网页与剪贴板）时自动展开，支持 Ctrl+Tab / Ctrl+Shift+Tab 切换与 Ctrl+W 关闭，重启后全量恢复所有未关闭标签及各自阅读进度。&#x0a;• 独立护眼主题：全局黑夜模式（Ctrl+Shift+D）自动适配软件界面、内置起始页与排版阅读器，但不会反色破坏外部网页原貌；PDF 纸面深灰护眼反色（保留彩色图片）可在控制中心或偏好设置中独立开关。"
                         FontSize="12.5"
                         LineHeight="20"
                         Foreground="{ThemeResource EreadTextSecondaryBrush}"
@@ -58,7 +58,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- 3. Embedded Web Reader & Reader Mode -->
+            <!-- 3. Embedded Web Reader & Local HTML -->
             <Border
                 Background="{ThemeResource EreadBgBrush}"
                 BorderBrush="{ThemeResource EreadBorderBrush}"
@@ -67,12 +67,12 @@
                 Padding="14,12">
                 <StackPanel Spacing="6">
                     <TextBlock
-                        Text="3. 网页精读与一键「阅读模式」（Ctrl+L）"
+                        Text="3. 网页精读与本地离线 HTML（Ctrl+L）"
                         FontSize="14"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource EreadTextPrimaryBrush}" />
                     <TextBlock
-                        Text="• 极简浏览与搜索：内置英文精读起始页与 34px 极简地址栏，支持 Bing / Google 一键切换，可直接登录并精读外刊与技术博客。&#x0a;• 防误触划词交互：真实网页中单击留给网页本身正常操作，双击英文单词查词、拖选弹出高亮菜单，Ctrl+点击链接可在新网页标签打开。&#x0a;• 一键正文净化：点击地址栏「阅读模式」，在已渲染页面上直接抽取正文并切换为纯净明暗排版，自动恢复单击选词并生成标题目录；再点「原网页」瞬间返回。"
+                        Text="• 极简浏览与搜索：内置英文精读起始页与 34px 极简地址栏，支持 Bing / Google 一键切换，可直接登录并精读外刊与技术博客；支持点击标题栏「地址栏:开/关」随时收起。&#x0a;• 本地离线互动网页：支持通过 Ctrl+O、拖拽 .html/.htm 文件或直接粘贴本地路径 / file:/// 地址打开离线互动绘本与本地 HTML 网页，自动启用零跨域本地映射并记忆重启续读。&#x0a;• 防误触划词与矩形框选：真实网页中单击留给网页本身正常操作，双击英文单词查词、拖选弹出高亮菜单；按住 Alt + 左键拖选可拉出矩形框精准框选整词（与 PDF 矩形框选一致），避开同行图解或旁栏文本；Ctrl+点击链接可在新网页标签打开。"
                         FontSize="12.5"
                         LineHeight="20"
                         Foreground="{ThemeResource EreadTextSecondaryBrush}"

@@ -139,6 +139,20 @@
                             VerticalContentAlignment="Center"
                             ToolTipService.ToolTip="打开或关闭章节目录" />
                         <Button
+                            x:Name="PdfHeaderAddressBarToggleButton"
+                            Content="地址栏:开"
+                            Visibility="Collapsed"
+                            Click="PdfHeaderAddressBarToggleButton_Click"
+                            Padding="7,0"
+                            Height="22"
+                            MinHeight="22"
+                            CornerRadius="5"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            VerticalAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            ToolTipService.ToolTip="显示或隐藏网页地址栏（按 Ctrl+L 可展开并聚焦地址栏）" />
+                        <Button
                             x:Name="PdfHeaderSelectionMenuToggleButton"
                             Content="高亮菜单:开"
                             Click="PdfHeaderSelectionMenuToggleButton_Click"
@@ -179,11 +193,14 @@
                     </ScrollViewer>
                 </Border>
 
-                <!-- Minimalist Web Address & Reader Mode Bar (shown only when a Web tab is active) -->
+                <!-- Minimalist Web Address Bar (shown only when a Web tab is active) -->
                 <Border
                     x:Name="WebToolbarBorder"
                     Grid.Row="2"
                     Visibility="Collapsed"
+                    AllowDrop="True"
+                    DragOver="WebToolbar_DragOver"
+                    Drop="WebToolbar_Drop"
                     Height="34"
                     Background="{ThemeResource EreadBgBrush}"
                     BorderThickness="0,0,0,1"
@@ -244,7 +261,7 @@
                         <TextBox
                             x:Name="WebAddressBox"
                             Grid.Column="1"
-                            PlaceholderText="输入英文网址或搜索词，回车前往 (Ctrl+L)"
+                            PlaceholderText="输入网址、本地 HTML 路径或搜索词，回车前往 (Ctrl+L)"
                             FontSize="12"
                             Height="26"
                             MinHeight="26"
@@ -266,18 +283,6 @@
                                 FontWeight="SemiBold"
                                 VerticalContentAlignment="Center"
                                 ToolTipService.ToolTip="点击切换搜索引擎（Bing / Google）" />
-                            <Button
-                                x:Name="WebReaderModeButton"
-                                Content="阅读模式"
-                                Click="WebReaderModeButton_Click"
-                                Height="26"
-                                MinHeight="26"
-                                Padding="9,0"
-                                CornerRadius="5"
-                                FontSize="11"
-                                FontWeight="SemiBold"
-                                VerticalContentAlignment="Center"
-                                ToolTipService.ToolTip="一键净化正文进入精读排版（恢复单击选词），再点切回原网页" />
                         </StackPanel>
                     </Grid>
                 </Border>

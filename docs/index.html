@@ -6,7 +6,7 @@
   <title>Eread — Windows 极简英文精读阅读器｜离线词典 · AI 拆解 · 生词本</title>
   <meta
     name="description"
-    content="Eread 是一款面向 Windows 的免费开源英文精读阅读器，在一块屏幕上整合 PDF/EPUB/外刊网页阅读模式、零拷贝离线 MDict 词典、DeepSeek/ChatGPT/Gemini 多 AI 拆解与面向 Anki 的查词历史浮窗。"
+    content="Eread 是一款面向 Windows 的免费开源英文精读阅读器，在一块屏幕上整合 PDF/EPUB/本地互动绘本（HTML）与外刊网页精读、零拷贝离线 MDict 词典、DeepSeek/ChatGPT/Gemini 多 AI 拆解与面向 Anki 的查词历史浮窗。"
   />
   <link rel="icon" type="image/png" href="./assets/AppIcon.png" />
   <link rel="stylesheet" href="./styles.css" />
@@ -18,7 +18,7 @@
       <a class="brand" href="#top" aria-label="Eread 首页">
         <img class="brand-icon" src="./assets/AppIcon.png" alt="Eread 图标" width="32" height="32" />
         <span class="brand-name">Eread</span>
-        <span class="version-pill" data-bind="version">v1.2.0</span>
+        <span class="version-pill" data-bind="version">v1.3.0</span>
       </a>
 
       <div class="nav-actions">
@@ -51,7 +51,7 @@
           </h1>
 
           <p class="hero-subtitle">
-            专为深度英文阅读打造的原生 WinUI 3 桌面工作区。无缝整合 PDF / EPUB / 外刊网页阅读模式、零拷贝离线 MDict 词典、DeepSeek / ChatGPT / Gemini 多 AI 助手与面向 Anki 的查词历史浮窗。
+            专为深度英文阅读打造的原生 WinUI 3 桌面工作区。无缝整合 PDF / EPUB / 本地互动绘本（HTML）与外刊网页精读、零拷贝离线 MDict 词典、DeepSeek / ChatGPT / Gemini 多 AI 助手与面向 Anki 的查词历史浮窗。
           </p>
 
           <div class="hero-cta-group">
@@ -66,7 +66,7 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span>免费下载 Windows 绿色版 <span data-bind="version">v1.2.0</span></span>
+              <span>免费下载 Windows 绿色版 <span data-bind="version">v1.3.0</span></span>
             </a>
           </div>
 
@@ -96,9 +96,9 @@
             <img
               id="heroMediaImg"
               src="./assets/media/hero-workspace.jpg"
-              alt="Eread Windows 独立三栏工作区实拍：左栏离线 MDX 词典与顶部查词栏、中栏 PDF 精读与 7 键高亮菜单、右栏 AI 助手实时直译"
+              alt="Eread Windows 独立三栏工作区实拍：左栏离线 MDX 词典实时词形还原查词、中栏本地互动绘本精读与可收起地址栏、右栏 Gemini AI 逐句拆解"
               width="1024"
-              height="625"
+              height="643"
             />
           </div>
 
@@ -108,8 +108,8 @@
               <span>零拷贝加载多本 <code>.mdx</code>，词形还原 + 语音播放</span>
             </div>
             <div class="legend-item">
-              <span class="legend-badge badge-blue">文档 / 网页精读</span>
-              <span>PDF / EPUB / 剪贴板 / 外刊网页多标签自动续读</span>
+              <span class="legend-badge badge-blue">文档 / 互动绘本 / 网页</span>
+              <span>PDF / EPUB / 本地 HTML 互动绘本 / 外刊网页多标签自动续读</span>
             </div>
             <div class="legend-item">
               <span class="legend-badge badge-purple">多 AI 助手</span>
@@ -127,15 +127,46 @@
           <span class="section-kicker">核心场景</span>
           <h2 class="section-title">围绕真实英文精读流程打磨的每一个细节</h2>
           <p class="section-desc">
-            拒绝堆砌多余按钮——从打开外刊与学术 PDF，到划词拆解，再到导出 Anki 复习卡片，每一步都顺手、安静、不打断思路。
+            拒绝堆砌多余按钮——从打开离线互动绘本、外刊网页与学术 PDF，到划词拆解，再到导出 Anki 复习卡片，每一步都顺手、安静、不打断思路。
           </p>
         </div>
 
         <div class="scenarios-stack">
-          <!-- SCENARIO 1: Unified 7-Key Highlight Menu + Multi-AI (Real GIF + Interactive 7-Key Bar) -->
+          <!-- SCENARIO 1: Interactive Picture Books & Local HTML (v1.3.0 Highlight) -->
           <article class="scenario-card reveal">
             <div class="scenario-copy">
-              <div class="scenario-num">01 · 划词查词与 AI 精解</div>
+              <div class="scenario-num">01 · 互动绘本与本地 HTML 精读</div>
+              <h3 class="scenario-heading">专为本地互动绘本优化：零跨域加载、收起地址栏、网页矩形框选</h3>
+              <p class="scenario-text">
+                将离线互动绘本（如 RAZ 分级互动绘本等本地 HTML 单页应用）、离线词典与 AI 助手整合在同一块屏幕上，边看图听读边秒查生词，不打断原绘本的交互与朗读体验。
+              </p>
+              <ul class="feature-list">
+                <li><strong>零跨域本地 HTML / 目录直开</strong>：直接拖入 <code>.html</code> / <code>.htm</code> 或含 <code>index.html</code> 的文件夹（或粘贴本地路径 / <code>file:///</code>），自动映射为确定性虚拟域名，零 CORS 跨域报错、保留 <code>localStorage</code> 进度并支持重启自动续读。</li>
+                <li><strong>标题栏一键收起地址栏</strong>：在绘本或网页标签下点击顶部 <strong>「地址栏:关」</strong> 即可隐藏地址栏，释放更大沉浸视野；随时按 <kbd>Ctrl+L</kbd> 自动展开并聚焦。</li>
+                <li><strong>网页端通用 <kbd>Alt + 左键</kbd> 矩形框选</strong>：单击留给绘本自身按钮正常操作，双击英文单词查词；按住 <kbd>Alt + 左键拖选</kbd> 可拉出矩形框精准选中整词，避开插图与旁栏干扰。</li>
+              </ul>
+            </div>
+
+            <div class="scenario-visual">
+              <div class="media-stack">
+                <div class="media-frame clickable-media" data-lightbox="./assets/media/scene-interactive-book.jpg" data-caption="实拍：离线互动绘本（RAZ K #53）收起地址栏沉浸阅读，直接划词联动左侧双 MDX 离线词典">
+                  <img
+                    src="./assets/media/scene-interactive-book.jpg"
+                    alt="Eread 实拍：中栏打开本地 HTML 互动绘本并隐藏地址栏，左栏离线词典实时词形还原查词"
+                    loading="lazy"
+                    width="760"
+                    height="643"
+                  />
+                  <span class="media-tag">实拍 · v1.3.0 互动绘本深度优化</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- SCENARIO 2: Unified 7-Key Highlight Menu + Multi-AI (Real GIF + Interactive 7-Key Bar) -->
+          <article class="scenario-card is-reversed reveal">
+            <div class="scenario-copy">
+              <div class="scenario-num">02 · 划词查词与 AI 精解</div>
               <h3 class="scenario-heading">三栏统一 7 键高亮菜单，离线词典 + 多 AI 协同</h3>
               <p class="scenario-text">
                 阅读区、离线词典、AI 助手三栏共享完全一致的 7 键高亮菜单。词典释义里遇到生词也能二次划词查词或追问 AI，窄栏自动整洁折排为两行。
@@ -181,16 +212,16 @@
             </div>
           </article>
 
-          <!-- SCENARIO 2: Geek Efficiency Without Distraction (Real Silent Mode GIF + Dual-Column Box Demo) -->
-          <article class="scenario-card is-reversed reveal">
+          <!-- SCENARIO 3: Geek Efficiency Without Distraction (Real Silent Mode GIF + Dual-Column Box Demo) -->
+          <article class="scenario-card reveal">
             <div class="scenario-copy">
-              <div class="scenario-num">02 · 极客效率与零打扰</div>
-              <h3 class="scenario-heading">静默精读、双栏框选与鼠标侧键盲操</h3>
+              <div class="scenario-num">03 · 极客效率与零打扰</div>
+              <h3 class="scenario-heading">静默精读、矩形框选与鼠标侧键盲操</h3>
               <p class="scenario-text">
-                精读长文时最怕弹窗挡视线，读双栏论文时最怕选字跨栏。Eread 把重度效率藏进极简交互里，需要时零延迟触发，不需要时彻底隐身。
+                精读长文时最怕弹窗挡视线，读双栏论文或图文绘本时最怕选字跨栏。Eread 把重度效率藏进极简交互里，需要时零延迟触发，不需要时彻底隐身。
               </p>
               <ul class="feature-list">
-                <li><strong>PDF 双栏矩形框选</strong>：按住 <kbd>Alt + 左键拖选</kbd> 拉出精准矩形选区，攻克学术论文与杂志双栏排版。</li>
+                <li><strong>PDF 与网页通用矩形框选</strong>：按住 <kbd>Alt + 左键拖选</kbd> 拉出精准矩形选区，攻克学术论文双栏排版与互动绘本图文混排。</li>
                 <li><strong>静默模式 + 自定义鼠标侧键</strong>：点击标题栏切为 <strong>「高亮菜单:关」</strong>，选词不再自动弹窗；在偏好设置中可将任意高亮动作绑定到<strong>自定义快捷键或鼠标侧键（XButton1 / XButton2）</strong>，实现单手盲操，右键选区可随时临时呼出菜单。</li>
                 <li><strong>智能按需多标签与自由重排</strong>：单文档自动隐藏标签栏保持极致视野，多文档/网页/剪贴板自动展开并支持重启全量续读；按住面板标题栏拖动即可互换三栏顺序。</li>
               </ul>
@@ -248,10 +279,10 @@
             </div>
           </article>
 
-          <!-- SCENARIO 3: Anki Lookup History Floating Window (Real 740px GIF + Export Preview) -->
-          <article class="scenario-card reveal">
+          <!-- SCENARIO 4: Anki Lookup History Floating Window (Real 740px GIF + Export Preview) -->
+          <article class="scenario-card is-reversed reveal">
             <div class="scenario-copy">
-              <div class="scenario-num">03 · 生词沉淀与 Anki 联动</div>
+              <div class="scenario-num">04 · 生词沉淀与 Anki 联动</div>
               <h3 class="scenario-heading">面向 Anki 的查词历史浮窗，自动带原句与出处</h3>
               <p class="scenario-text">
                 查完就忘是英文精读最大的损耗。按 <kbd>Ctrl+H</kbd> 或点击词典标题栏历史按钮呼出独立置顶浮窗，自动记忆窗口位置与大小，把每一次查词变成可直接复习的语境卡片。

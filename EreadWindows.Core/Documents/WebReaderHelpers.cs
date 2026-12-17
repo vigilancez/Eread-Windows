@@ -1,12 +1,281 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using EreadWindows.Core.Models;
 
 namespace EreadWindows.Core.Documents;
 
+public sealed record LocalWebTarget(
+    string FilePath,
+    string FolderPath,
+    string VirtualHostName,
+    string VirtualUrl,
+    string DisplayPath,
+    string QueryAndFragment);
+
 /// <summary>
-/// Resolves address bar inputs (URLs vs. search queries for Bing/Google) and formats web source labels.
+/// Parses local HTML file/folder/file:// inputs and maps them deterministically to per-folder
+/// WebView2 virtual hostnames so local web readers run CORS-free with persistent storage.
+/// </summary>
+public static class LocalWebMappingHelper
+{
+    public const string VirtualHostPrefix = "local-";
+    public const string VirtualHostSuffix = ".eread.local";
+
+    private static readonly Regex WindowsOrUncPathRegex = new(
+        @"^(?:[A-Za-z]:[\\/]|\\\\[^\\\/]+[\\/][^\\\/]+)",
+        RegexOptions.Compiled);
+
+    public static bool IsSupportedLocalHtmlExtension(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string ext = Path.GetExtension(path);
+        return string.Equals(ext, ".html", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(ext, ".htm", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsLocalVirtualHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        return host.StartsWith(VirtualHostPrefix, StringComparison.OrdinalIgnoreCase) &&
+               host.EndsWith(VirtualHostSuffix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string BuildVirtualHostName(string folderPath)
+    {
+        string normalized = NormalizePathForHash(folderPath);
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+        string hex12 = Convert.ToHexString(hash).ToLowerInvariant()[..12];
+        return $"{VirtualHostPrefix}{hex12}{VirtualHostSuffix}";
+    }
+
+    public static bool TryParseLocalInput(
+        string? rawInput,
+        out LocalWebTarget target,
+        Func<string, bool>? fileExists = null,
+        Func<string, bool>? directoryExists = null)
+    {
+        target = null!;
+        if (string.IsNullOrWhiteSpace(rawInput))
+        {
+            return false;
+        }
+
+        string cleaned = StripMatchingQuotes(rawInput.Trim());
+        if (cleaned.Length == 0)
+        {
+            return false;
+        }
+
+        string candidatePath;
+        string queryAndFragment = string.Empty;
+
+        if (cleaned.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Uri.TryCreate(cleaned, UriKind.Absolute, out var fileUri) || !fileUri.IsFile)
+            {
+                return false;
+            }
+
+            candidatePath = fileUri.LocalPath;
+            queryAndFragment = fileUri.Query + fileUri.Fragment;
+        }
+        else if (WindowsOrUncPathRegex.IsMatch(cleaned) || Path.IsPathRooted(cleaned))
+        {
+            int suffixIdx = cleaned.IndexOfAny(new[] { '?', '#' });
+            if (suffixIdx >= 0)
+            {
+                string prefix = cleaned[..suffixIdx];
+                if (IsSupportedLocalHtmlExtension(prefix))
+                {
+                    candidatePath = prefix;
+                    queryAndFragment = cleaned[suffixIdx..];
+                }
+                else
+                {
+                    candidatePath = cleaned;
+                }
+            }
+            else
+            {
+                candidatePath = cleaned;
+            }
+        }
+        else
+        {
+            return false;
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(candidatePath);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (!IsSupportedLocalHtmlExtension(fullPath))
+        {
+            var checkDir = directoryExists ?? Directory.Exists;
+            var checkFile = fileExists ?? File.Exists;
+            if (!checkDir(fullPath))
+            {
+                return false;
+            }
+
+            string indexHtml = Path.Combine(fullPath, "index.html");
+            string indexHtm = Path.Combine(fullPath, "index.htm");
+            if (checkFile(indexHtml))
+            {
+                fullPath = indexHtml;
+            }
+            else if (checkFile(indexHtm))
+            {
+                fullPath = indexHtm;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        string? folderPath = Path.GetDirectoryName(fullPath);
+        if (string.IsNullOrWhiteSpace(folderPath))
+        {
+            return false;
+        }
+
+        string fileName = Path.GetFileName(fullPath);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return false;
+        }
+
+        string virtualHost = BuildVirtualHostName(folderPath);
+        string escapedFileName = Uri.EscapeDataString(fileName);
+        string virtualUrl = $"https://{virtualHost}/{escapedFileName}{queryAndFragment}";
+        string displayPath = fullPath + queryAndFragment;
+
+        target = new LocalWebTarget(
+            FilePath: fullPath,
+            FolderPath: folderPath,
+            VirtualHostName: virtualHost,
+            VirtualUrl: virtualUrl,
+            DisplayPath: displayPath,
+            QueryAndFragment: queryAndFragment);
+        return true;
+    }
+
+    public static bool TryExtractLocalFilePath(string? value, out string localFilePath)
+    {
+        if (TryParseLocalInput(value, out var target, fileExists: _ => false, directoryExists: _ => false))
+        {
+            localFilePath = target.FilePath;
+            return true;
+        }
+
+        localFilePath = string.Empty;
+        return false;
+    }
+
+    public static bool TryResolveVirtualUrlToDisplayPath(
+        string? virtualUrl,
+        IReadOnlyDictionary<string, string> hostToFolder,
+        out string displayPath,
+        out string localFilePath)
+    {
+        displayPath = string.Empty;
+        localFilePath = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(virtualUrl) || hostToFolder is null || hostToFolder.Count == 0)
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(virtualUrl, UriKind.Absolute, out var uri) ||
+            string.IsNullOrWhiteSpace(uri.Host) ||
+            !hostToFolder.TryGetValue(uri.Host, out string? folderPath) ||
+            string.IsNullOrWhiteSpace(folderPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            string normalizedFolder = Path.GetFullPath(folderPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string relPath = uri.AbsolutePath.TrimStart('/');
+            if (string.IsNullOrEmpty(relPath))
+            {
+                relPath = "index.html";
+            }
+
+            string[] parts = relPath.Split('/', StringSplitOptions.RemoveEmptyEntries)
+                .Select(Uri.UnescapeDataString)
+                .ToArray();
+            string combined = parts.Length == 0
+                ? normalizedFolder
+                : Path.Combine(new[] { normalizedFolder }.Concat(parts).ToArray());
+            string resolvedFull = Path.GetFullPath(combined);
+
+            if (!resolvedFull.StartsWith(normalizedFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(resolvedFull, normalizedFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            localFilePath = resolvedFull;
+            displayPath = resolvedFull + uri.Query + uri.Fragment;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool IsLocalWebReference(string? urlOrPath)
+    {
+        if (string.IsNullOrWhiteSpace(urlOrPath)) return false;
+        if (TryExtractLocalFilePath(urlOrPath, out _)) return true;
+
+        if (Uri.TryCreate(urlOrPath.Trim(), UriKind.Absolute, out var uri))
+        {
+            return uri.IsFile || IsLocalVirtualHost(uri.Host);
+        }
+
+        return false;
+    }
+
+    private static string StripMatchingQuotes(string value)
+    {
+        if (value.Length >= 2 &&
+            ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\'')))
+        {
+            return value[1..^1].Trim();
+        }
+        return value;
+    }
+
+    private static string NormalizePathForHash(string folderPath)
+    {
+        try
+        {
+            return Path.GetFullPath(folderPath.Trim())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .ToLowerInvariant();
+        }
+        catch
+        {
+            return folderPath.Trim().TrimEnd('\\', '/').ToLowerInvariant();
+        }
+    }
+}
+
+/// <summary>
+/// Resolves address bar inputs (URLs, local HTML paths, vs. search queries for Bing/Google) and formats web source labels.
 /// </summary>
 public static class WebNavigationHelper
 {
@@ -20,6 +289,11 @@ public static class WebNavigationHelper
         if (trimmed.Length == 0)
         {
             return null;
+        }
+
+        if (LocalWebMappingHelper.TryParseLocalInput(trimmed, out var localTarget))
+        {
+            return localTarget.DisplayPath;
         }
 
         if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
@@ -55,6 +329,27 @@ public static class WebNavigationHelper
             return "英文精读起始页";
         }
 
+        if (LocalWebMappingHelper.TryExtractLocalFilePath(url, out string localPath))
+        {
+            string fileName = Path.GetFileNameWithoutExtension(localPath);
+            if (string.Equals(fileName, "index", StringComparison.OrdinalIgnoreCase))
+            {
+                string? dirPath = Path.GetDirectoryName(localPath);
+                string parentName = !string.IsNullOrWhiteSpace(dirPath)
+                    ? Path.GetFileName(dirPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+                    : string.Empty;
+                if (!string.IsNullOrWhiteSpace(parentName))
+                {
+                    return parentName;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(fileName))
+            {
+                return fileName;
+            }
+        }
+
         if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
         {
             string host = uri.Host;
@@ -74,6 +369,19 @@ public static class WebNavigationHelper
             .Replace("\r", " ", StringComparison.Ordinal)
             .Replace("\n", " ", StringComparison.Ordinal)
             .Trim();
+
+        if (cleanTitle.Length > 56)
+        {
+            cleanTitle = cleanTitle[..56].TrimEnd() + "…";
+        }
+
+        if (LocalWebMappingHelper.IsLocalWebReference(url))
+        {
+            return !string.IsNullOrWhiteSpace(cleanTitle)
+                ? cleanTitle
+                : DeriveShortTitleFromUrl(url);
+        }
+
         string host = string.Empty;
 
         if (!string.IsNullOrWhiteSpace(url) &&
@@ -83,11 +391,6 @@ public static class WebNavigationHelper
             host = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
                 ? uri.Host[4..]
                 : uri.Host;
-        }
-
-        if (cleanTitle.Length > 56)
-        {
-            cleanTitle = cleanTitle[..56].TrimEnd() + "…";
         }
 
         if (!string.IsNullOrWhiteSpace(cleanTitle) && !string.IsNullOrWhiteSpace(host))
@@ -266,11 +569,11 @@ public static class WebStartPageBuilder
     <div class="hero">
       <div class="badge">Eread 网页精读</div>
       <h1>在真实网页里沉浸式精读英文</h1>
-      <p class="sub">支持登录外刊与技术博客 · 双击单词查离线词典 · 拖选触发 AI 翻译与朗读 · 一键阅读模式净化正文</p>
+      <p class="sub">支持登录外刊、技术博客与本地离线 HTML 互动网页 · 双击单词查离线词典 · 拖选触发 AI 翻译与朗读</p>
     </div>
 
     <form class="search-form" id="start-search-form">
-      <input class="search-input" id="start-search-input" type="text" placeholder="输入英文网址（如 bbc.com）或使用 {{WebUtility.HtmlEncode(engineName)}} 搜索…" autocomplete="off" />
+      <input class="search-input" id="start-search-input" type="text" placeholder="输入英文网址（如 bbc.com）、本地 HTML 路径或使用 {{WebUtility.HtmlEncode(engineName)}} 搜索…" autocomplete="off" />
       <button class="search-btn" type="submit">前往 / 搜索</button>
     </form>
 
@@ -313,7 +616,7 @@ public static class WebStartPageBuilder
     <div class="tips">
       <strong>快捷提示：</strong>
       按 <strong>Ctrl+L</strong> 随时聚焦地址栏 · 网页内<strong>双击单词</strong>查词典、<strong>拖选段落</strong>弹二级菜单 ·
-      遇到排版杂乱的页面点击地址栏右侧 <strong>「阅读模式」</strong> 一键净化正文并启用单击选词 ·
+      支持直接拖入本地 <strong>.html</strong> 文件或在地址栏粘贴本地路径 / <strong>file:///</strong> 打开离线互动网页 ·
       按住 <strong>Ctrl + 点击链接</strong> 可在多标签栏新开网页标签。
     </div>
   </div>
@@ -336,128 +639,5 @@ public static class WebStartPageBuilder
 </body>
 </html>
 """;
-    }
-}
-
-/// <summary>
-/// Sanitizes extracted DOM HTML from live web pages into a clean <see cref="LoadedReflowableDocument"/>
-/// for Eread's CSP-free Reader Mode (with automatic heading TOC extraction).
-/// </summary>
-public static class WebArticleCleaner
-{
-    private static readonly Regex StripBlockTagsRegex = new(
-        @"<(script|style|noscript|iframe|object|embed|form|input|button|select|textarea|svg|canvas|template)\b[^>]*>[\s\S]*?</\1>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-    private static readonly Regex StripVoidUnsafeTagsRegex = new(
-        @"<(script|style|iframe|object|embed|input|meta|link|base)\b[^>]*/?>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-    private static readonly Regex EventAttrRegex = new(
-        @"\s+on[a-z]+\s*=\s*(?:""[^""]*""|'[^']*'|[^\s>]+)",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-    private static readonly Regex JavascriptUrlRegex = new(
-        @"(href|src)\s*=\s*([""'])\s*javascript:[^""']*\2",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-    private static readonly Regex HeadingTagRegex = new(
-        @"<h([1-4])(\b[^>]*)>([\s\S]*?)</h\1>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-    private static readonly Regex StripInnerHtmlRegex = new(
-        @"<[^>]+>",
-        RegexOptions.Compiled);
-
-    public static LoadedReflowableDocument BuildReaderDocument(
-        string? title,
-        string? byline,
-        string? siteName,
-        string? pageUrl,
-        string? rawBodyHtml)
-    {
-        string safeTitle = string.IsNullOrWhiteSpace(title)
-            ? WebNavigationHelper.DeriveShortTitleFromUrl(pageUrl)
-            : title.Trim();
-
-        string cleaned = rawBodyHtml ?? string.Empty;
-        cleaned = StripBlockTagsRegex.Replace(cleaned, string.Empty);
-        cleaned = StripVoidUnsafeTagsRegex.Replace(cleaned, string.Empty);
-        cleaned = EventAttrRegex.Replace(cleaned, string.Empty);
-        cleaned = JavascriptUrlRegex.Replace(cleaned, "$1=\"#\"");
-
-        var toc = new List<ReadingTocItem>();
-        int headingSeq = 0;
-
-        cleaned = HeadingTagRegex.Replace(cleaned, match =>
-        {
-            int level = int.Parse(match.Groups[1].Value);
-            string attrs = match.Groups[2].Value;
-            string inner = match.Groups[3].Value;
-            string plainHeading = WebUtility.HtmlDecode(StripInnerHtmlRegex.Replace(inner, " ")).Trim();
-            plainHeading = Regex.Replace(plainHeading, @"\s+", " ");
-
-            if (plainHeading.Length > 0 && plainHeading.Length <= 140)
-            {
-                string anchor = $"eread-wh-{++headingSeq}";
-                toc.Add(new ReadingTocItem(plainHeading, ChapterIndex: 0, Anchor: anchor, Depth: Math.Max(0, level - 1)));
-                return $"<h{level} id=\"{anchor}\"{attrs}>{inner}</h{level}>";
-            }
-
-            return match.Value;
-        });
-
-        var headerSb = new StringBuilder();
-        headerSb.Append("<header class=\"eread-web-header\" style=\"margin-bottom:1.4em;padding-bottom:1em;border-bottom:1px solid var(--border);\">");
-        headerSb.Append("<h1 style=\"margin:0 0 0.45em;font-size:1.65em;line-height:1.3;\">");
-        headerSb.Append(WebUtility.HtmlEncode(safeTitle));
-        headerSb.Append("</h1>");
-
-        var metaParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(siteName)) metaParts.Add(siteName.Trim());
-        if (!string.IsNullOrWhiteSpace(byline)) metaParts.Add(byline.Trim());
-        if (!string.IsNullOrWhiteSpace(pageUrl) &&
-            Uri.TryCreate(pageUrl, UriKind.Absolute, out var uri) &&
-            !string.IsNullOrWhiteSpace(uri.Host))
-        {
-            string host = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
-                ? uri.Host[4..]
-                : uri.Host;
-            if (!metaParts.Any(p => p.Contains(host, StringComparison.OrdinalIgnoreCase)))
-            {
-                metaParts.Add(host);
-            }
-        }
-
-        if (metaParts.Count > 0)
-        {
-            headerSb.Append("<div style=\"font-size:0.86em;color:var(--muted);line-height:1.5;\">");
-            headerSb.Append(WebUtility.HtmlEncode(string.Join(" · ", metaParts)));
-            headerSb.Append("</div>");
-        }
-        headerSb.Append("</header>\n");
-
-        string finalBody = string.IsNullOrWhiteSpace(cleaned)
-            ? headerSb + "<p>未能从当前页面提取到正文内容，请切换回原网页浏览。</p>"
-            : headerSb + cleaned;
-
-        var chapters = new List<ReadingChapter>
-        {
-            new(
-                Index: 0,
-                Title: safeTitle,
-                SourceHref: pageUrl ?? "web-article",
-                BodyHtml: finalBody,
-                BaseAssetDir: string.Empty)
-        };
-
-        return new LoadedReflowableDocument(
-            documentId: Guid.NewGuid().ToString("N")[..12],
-            kind: ReadingDocumentKind.Web,
-            filePath: pageUrl,
-            title: safeTitle,
-            author: byline,
-            chapters: chapters,
-            tocItems: toc);
     }
 }

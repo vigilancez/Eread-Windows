@@ -189,6 +189,42 @@ public sealed class ReaderTabManager
         return (tab, true);
     }
 
+    public ReaderDocumentTab? FindByWebUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+
+        if (LocalWebMappingHelper.TryExtractLocalFilePath(url, out string targetLocal))
+        {
+            string normalizedTarget = NormalizePath(targetLocal);
+            return _tabs.FirstOrDefault(t =>
+                t.IsWeb &&
+                LocalWebMappingHelper.TryExtractLocalFilePath(t.Url, out string existingLocal) &&
+                string.Equals(NormalizePath(existingLocal), normalizedTarget, StringComparison.OrdinalIgnoreCase));
+        }
+
+        string trimmed = url.Trim();
+        return _tabs.FirstOrDefault(t =>
+            t.IsWeb &&
+            !string.IsNullOrWhiteSpace(t.Url) &&
+            string.Equals(t.Url.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Opens or activates a web reading tab matching the URL or local HTML file path.
+    /// </summary>
+    public (ReaderDocumentTab Tab, bool CreatedNew) OpenOrActivateWebUrl(string url, string? title = null)
+    {
+        var existing = FindByWebUrl(url);
+        if (existing is not null)
+        {
+            _activeTabId = existing.TabId;
+            return (existing, false);
+        }
+
+        var tab = OpenWebTab(url, title);
+        return (tab, true);
+    }
+
     /// <summary>
     /// Opens a new independent web reading tab (either at a target URL or the built-in start page).
     /// </summary>
@@ -367,6 +403,13 @@ public sealed class ReaderTabManager
             if (item.Kind == ReadingDocumentKind.Web)
             {
                 string? savedUrl = string.IsNullOrWhiteSpace(item.Url) ? null : item.Url.Trim();
+                if (!string.IsNullOrWhiteSpace(savedUrl) &&
+                    LocalWebMappingHelper.TryExtractLocalFilePath(savedUrl, out string localHtmlPath) &&
+                    !fileExists(localHtmlPath))
+                {
+                    continue;
+                }
+
                 string webTitle = !string.IsNullOrWhiteSpace(item.Title)
                     ? item.Title.Trim()
                     : (!string.IsNullOrWhiteSpace(savedUrl)

@@ -245,7 +245,7 @@
                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                         <TextBlock
                             x:Name="AboutVersionText"
-                            Text="Eread v1.2.0"
+                            Text="Eread v1.3.0"
                             FontSize="12.5"
                             FontWeight="SemiBold"
                             Foreground="{ThemeResource EreadTextPrimaryBrush}" />

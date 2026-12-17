@@ -78,6 +78,9 @@ public sealed class AppSettings
     /// <summary>Preferred search engine for the embedded web reader address bar (Bing or Google).</summary>
     public WebSearchEngineKind WebSearchEngine { get; set; } = WebSearchEngineKind.Bing;
 
+    /// <summary>Whether the embedded web reader address bar is visible on Web tabs.</summary>
+    public bool ShowWebAddressBar { get; set; } = true;
+
     /// <summary>Ordered open reading tabs persisted across restarts (local files + unclosed clipboard tabs).</summary>
     public List<PersistedReaderTab> OpenTabs { get; set; } = new();
 
